@@ -423,3 +423,7 @@ textarea.cards-box { min-height: 220px; font-size: .92rem; line-height: 1.8; }
 @media (min-width: 700px) { .strip6 { grid-template-columns: repeat(6, 1fr); } }
 .ci { align-items: center; }
 .ci .ci-in { flex: 1; min-width: 0; max-width: 62%; padding: 5px 8px; text-align: right; }
+
+.warn-line { color: var(--red); font-weight: 600; }
+.card-review.warned { outline: 2px solid var(--red); outline-offset: -2px; }
+.warn-line[hidden] { display: none; }

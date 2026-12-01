@@ -886,6 +886,7 @@ PAGES.entry = async (v) => {
             ${opts.map((o) => `<option value="${o.id}"${o.id === sel ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
           <div class="card-items">${p.ev.rows.map((r, j) => `<div class="ci ${r.ok ? '' : 'bad'}"><span>${esc(r.label)}</span><input class="input sm ci-in" data-j="${j}" value="${esc(r.value)}" placeholder="${r.present ? 'فارغ' : 'غير موجود'}" aria-label="${esc(r.label)}"${r.extra ? ' data-extra="1"' : ''}></div>`).join('')}</div>
           <p class="hint-line" data-hint></p>
+          <p class="hint-line warn-line" data-warn hidden></p>
         </article>`;
       }).join('')}
     </section>
@@ -899,13 +900,25 @@ PAGES.entry = async (v) => {
       const missing = rows.filter((r) => !r.ok).map((r) => r.label);
       const sur = rows.find((r) => r.key === 'surah')?.value || '';
       const amtOf = (k) => { const it = rows.find((r) => r.key === k && r.value); return it ? CardKit.readAmount(it.value, it.label, k === 'memo' ? sur : '', SURAH_INFO) : null; };
-      return { rows, missing, memo: amtOf('memo'), review: amtOf('review') };
+      const memo = amtOf('memo'); const review = amtOf('review');
+      // تحذيرات قبل الحفظ: رقم كبير، أو بطاقة ناقصة (من بلا إلى)، أو مقدار لم أستطع قراءته
+      const warns = [];
+      const lim = weekly ? { memo: 60, review: 120 } : { memo: 30, review: 60 };
+      for (const [k, a, nm] of [['memo', memo, 'الحفظ'], ['review', review, 'المراجعة']]) {
+        const it = rows.find((r) => r.key === k && r.value); if (!it) continue;
+        const t = CardKit.norm(it.value);
+        if (/(^|\s)من\s*[\d\u0660-\u0669]/.test(t) && !/(الي|حتي|\.\.|-|–|—)/.test(t)) warns.push(`${nm}: «من» بلا «إلى» (بطاقة ناقصة)`);
+        else if (!a && !CardKit.isNegative(it.value)) warns.push(`${nm}: لم أستطع قراءة المقدار`);
+        if (a && a.pages != null && a.pages > lim[k]) warns.push(`${nm}: ${fmtPages(a.pages)}، رقم كبير على غير المعتاد`);
+        else if (a && a.range) { const fs = surahNo(a.range.surahStart); const ts = surahNo(a.range.surahEnd); if (fs && ts) { const pg = pagesOfRange(fs, a.range.ayahStart, ts, a.range.ayahEnd); if (pg > lim[k]) warns.push(`${nm}: ${fmtPages(pg)}، رقم كبير على غير المعتاد`); } }
+      }
+      return { rows, missing, memo, review, warns };
     };
     const sum = () => {
-      const els = $$('.card-review', v); let ok = 0; let sh = 0; let ex = 0;
-      els.forEach((el) => { if (el.querySelector('.att')?.value === 'excused') ex++; else if (live(el).missing.length) sh++; else ok++; });
+      const els = $$('.card-review', v); let ok = 0; let sh = 0; let ex = 0; let wn = 0;
+      els.forEach((el) => { if (el.querySelector('.att')?.value === 'excused') ex++; else { const L = live(el); if (L.warns.length) wn++; if (L.missing.length) sh++; else ok++; } });
       const rest = +($('#noCardCount')?.textContent || 0);
-      $('#sumLine').innerHTML = `قرأتُ <b>${els.length}</b> بطاقة: ${ok} مكتملة، ${sh} فيها تقصير${ex ? `، ${ex} معتذرة` : ''}. ${rest ? `<b style="color:var(--red)">${rest} طالبة بلا بطاقة</b> (تُسجَّل غائبة ما لم تغيّري حالتها بالأسفل)` : 'وصلت بطاقات كل الطالبات'}.`;
+      $('#sumLine').innerHTML = `قرأتُ <b>${els.length}</b> بطاقة: ${ok} مكتملة، ${sh} فيها تقصير${ex ? `، ${ex} معتذرة` : ''}${wn ? `، <b style="color:var(--red)">${wn} تحتاج تدقيقًا ⚠</b>` : ''}. ${rest ? `<b style="color:var(--red)">${rest} طالبة بلا بطاقة</b> (تُسجَّل غائبة ما لم تغيّري حالتها بالأسفل)` : 'وصلت بطاقات كل الطالبات'}.`;
     };
     const paint = (el) => {
       const L = live(el); const exc = el.querySelector('.att')?.value === 'excused';
@@ -916,6 +929,9 @@ PAGES.entry = async (v) => {
       if (L.memo && amountText(L.memo)) parts.push(`الحفظ: ${amountText(L.memo)}`);
       if (L.review && amountText(L.review)) parts.push(`المراجعة: ${amountText(L.review)}`);
       el.querySelector('[data-hint]').textContent = parts.join('، ');
+      const wl = el.querySelector('[data-warn]'); const ww = exc ? [] : L.warns;
+      wl.hidden = !ww.length; wl.textContent = ww.length ? '⚠ تحققي: ' + ww.join(' | ') : '';
+      el.classList.toggle('warned', ww.length > 0);
       sum();
     };
 
@@ -966,6 +982,8 @@ PAGES.entry = async (v) => {
         rows.set(eid, row);
       });
       if (unpicked.length) { toast(`حدِّدي الطالبة لبطاقة: ${unpicked[0]}`, 'bad'); return; }
+      const warned = $$('.card-review', v).filter((el) => el.querySelector('.att')?.value !== 'excused' && live(el).warns.length).map((el) => parsed[+el.dataset.i].card.name || parsed[+el.dataset.i].card.sender || 'بلا اسم');
+      if (warned.length && !(await confirmBox(`${warned.length} بطاقة فيها أرقام كبيرة أو ناقصة أو غير مقروءة (${warned.slice(0, 5).join('، ')}${warned.length > 5 ? '…' : ''}). هل راجعتِها وتريدين الحفظ؟`, 'راجعتُها، احفظي'))) { $$('.card-review.warned', v)[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       const carded = rows.size; let newAbsent = 0;
       $$('#noCardList .stu', v).forEach((c) => {
         if (!c.dataset.att || c.dataset.att === 'keep') return;
