@@ -1599,6 +1599,10 @@ PAGES.tasks = async (v) => {
   const cids = circles.map((c) => c.id);
   const tasks = cids.length ? await api.list('daily_tasks', { eq: { task_date: date }, in: { circle_id: cids } }) : [];
   const byCircle = Object.fromEntries(tasks.map((x) => [x.circle_id, x]));
+  // حلقات سُجّل أنها لم تُعقد (اعتذار المعلمة / إجازة): تُعدّ منتهية المهمة ولا تظهر «لم تتم»
+  const clos = cids.length ? await api.list('circle_closures', { eq: { closure_date: date }, in: { circle_id: cids } }).catch(() => []) : [];
+  const closedBy = Object.fromEntries(clos.map((x) => [x.circle_id, x]));
+  const isDone = (cid) => !!(byCircle[cid] || closedBy[cid]);
   const open = taskOpen(date);
   const left = timeLeft(date);
   const dateLine = `${fmtDate(date)}${date === current ? '' : ' (يوم سابق)'}`;
@@ -1613,7 +1617,7 @@ PAGES.tasks = async (v) => {
     const recs = enrIds.length ? await getRecords(date, date, enrIds) : [];
     const enrCircle = Object.fromEntries(activeEnrollments(cids).map((e) => [e.id, e.circle_id]));
     const fromEntry = (cid, kinds) => recs.filter((r) => enrCircle[r.enrollment_id] === cid && kinds.includes(r.attendance)).length;
-    const done = circles.filter((c) => byCircle[c.id]).length;
+    const done = circles.filter((c) => isDone(c.id)).length;
     const editable = open || isAdmin();
     v.innerHTML = `<div class="wrap">${cartouche('المهام اليومية', `${mine.length > 1 ? 'مساراتكِ' : 'مسار'} ${esc(tname)}، ${dateLine}`)}
     <div class="strip" style="grid-template-columns:repeat(2,1fr)">
@@ -1624,9 +1628,9 @@ PAGES.tasks = async (v) => {
     ${!circles.length ? `<div class="sheet empty">لا مهام لـ${mine.length > 1 ? 'مساراتكِ' : 'مسار ' + esc(tname)} في هذا اليوم (${mine.map((t) => `${esc(t.name)}: ${t.entry_mode === 'weekly' ? `حضور ${daysText(t.days)} + بطاقة السرد يوم ${DAYS[t.sard_day ?? 3]}` : daysText(t.days)}`).join('، ')}).</div>` : `
     <div id="tList">${circles.map((c) => {
       const x = byCircle[c.id];
-      const hint = recs.some((r) => enrCircle[r.enrollment_id] === c.id) ? `حسب إدخال المشرفة: ${fromEntry(c.id, ['present', 'late'])} حاضرة، ${fromEntry(c.id, ['absent'])} غائبة، ${fromEntry(c.id, ['excused'])} معتذرة` : 'لم تُدخل مشرفة الحلقة بيانات هذا اليوم بعد';
+      const hint = closedBy[c.id] && !x ? `سُجّل في إدخال الحلقة: ${CLOSURE[closedBy[c.id].reason] || 'لم تُعقد'}، ولا حاجة لإدخال أعداد` : recs.some((r) => enrCircle[r.enrollment_id] === c.id) ? `حسب إدخال المشرفة: ${fromEntry(c.id, ['present', 'late'])} حاضرة، ${fromEntry(c.id, ['absent'])} غائبة، ${fromEntry(c.id, ['excused'])} معتذرة` : 'لم تُدخل مشرفة الحلقة بيانات هذا اليوم بعد';
       return `<article class="stu${x ? ' marked' : ''}" data-cid="${c.id}">
-        <div class="stu-head"><b>${esc(c.name)}</b>${x ? '<span class="tag olive">تمَّت</span>' : '<span class="tag amber">لم تتم</span>'}</div>
+        <div class="stu-head"><b>${esc(c.name)}</b>${x ? '<span class="tag olive">تمَّت</span>' : closedBy[c.id] ? `<span class="tag blue">لم تُعقد · ${CLOSURE[closedBy[c.id].reason] || ''}</span>` : '<span class="tag amber">لم تتم</span>'}</div>
         <div class="task-grid">
           <label class="field">عدد الحاضرات<input class="input" type="number" min="0" inputmode="numeric" data-k="present_count" value="${x?.present_count ?? ''}" ${editable ? '' : 'disabled'}></label>
           <label class="field">عدد الغائبات<input class="input" type="number" min="0" inputmode="numeric" data-k="absent_count" value="${x?.absent_count ?? ''}" ${editable ? '' : 'disabled'}></label>
@@ -1660,7 +1664,7 @@ PAGES.tasks = async (v) => {
   const leads = (tid) => S.profiles.filter((p) => p.role === 'supervisor' && trackIdsOf(p).includes(tid));
   const rows = myTracks.map((t) => {
     const cs = circles.filter((c) => c.track_id === t.id);
-    const done = cs.filter((c) => byCircle[c.id]).length;
+    const done = cs.filter((c) => isDone(c.id)).length;
     const sum = (k) => cs.reduce((n, c) => n + (byCircle[c.id]?.[k] || 0), 0);
     return { t, cs, done, total: cs.length, present: sum('present_count'), absent: sum('absent_count'), excused: sum('excused_count') };
   });
@@ -1681,7 +1685,7 @@ PAGES.tasks = async (v) => {
       <div class="s num">${r.present} حاضرة، ${r.absent} غائبة، ${r.excused} معتذرة</div></div>
       <span class="tag ${st[0]}">${st[1]}</span></summary>
       <div class="table-wrap" style="margin:4px 0 12px"><table><thead><tr><th>الحلقة</th><th>الحاضرات</th><th>الغائبات</th><th>المعتذرات</th><th>الحالة</th></tr></thead><tbody>
-      ${r.cs.map((c) => { const x = byCircle[c.id]; return `<tr><td>${esc(c.name)}</td><td class="num">${x ? x.present_count : '—'}</td><td class="num">${x ? x.absent_count : '—'}</td><td class="num">${x ? x.excused_count : '—'}</td><td>${x ? '<span class="tag olive">تمَّت</span>' : '<span class="tag red">لم تتم</span>'}</td></tr>`; }).join('')}
+      ${r.cs.map((c) => { const x = byCircle[c.id]; return `<tr><td>${esc(c.name)}</td><td class="num">${x ? x.present_count : '—'}</td><td class="num">${x ? x.absent_count : '—'}</td><td class="num">${x ? x.excused_count : '—'}</td><td>${x ? '<span class="tag olive">تمَّت</span>' : closedBy[c.id] ? `<span class="tag blue">لم تُعقد · ${CLOSURE[closedBy[c.id].reason] || ''}</span>` : '<span class="tag red">لم تتم</span>'}</td></tr>`; }).join('')}
       </tbody></table></div></details>`;
   }).join('')}</div></section>` : '<div class="sheet empty">لا مسارات لها حلقات في هذا اليوم.</div>'}</div>`;
   $('#tDate').onchange = (e) => { if (e.target.value) { TASK.date = e.target.value; route(); } };
