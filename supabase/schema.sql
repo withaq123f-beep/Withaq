@@ -636,3 +636,21 @@ create policy closures_write on public.circle_closures for all using (public.can
 alter table public.staff_attendance drop constraint if exists staff_attendance_status_check;
 alter table public.staff_attendance add constraint staff_attendance_status_check check (status in ('present','late','absent','excused','leave'));
 alter table public.tracks add column if not exists allow_leave boolean not null default true;
+
+-- إجازة طالبة معينة (من تاريخ إلى تاريخ): لا تُسجَّل غائبة ولا تدخل في قوائم الإدخال خلالها
+create table if not exists public.student_leaves (
+  id bigserial primary key,
+  enrollment_id bigint not null references public.enrollments(id) on delete cascade,
+  from_date date not null,
+  to_date date not null,
+  note text,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (to_date >= from_date)
+);
+create index if not exists student_leaves_enr_idx on public.student_leaves(enrollment_id, from_date, to_date);
+alter table public.student_leaves enable row level security;
+drop policy if exists student_leaves_select on public.student_leaves;
+create policy student_leaves_select on public.student_leaves for select using (public.is_staff() or public.can_manage_enrollment(enrollment_id));
+drop policy if exists student_leaves_write on public.student_leaves;
+create policy student_leaves_write on public.student_leaves for all using (public.can_manage_enrollment(enrollment_id)) with check (public.can_manage_enrollment(enrollment_id));

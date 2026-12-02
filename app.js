@@ -253,13 +253,14 @@ let api = null;
 /* =========================================================
    الحالة والصلاحيات
    ========================================================= */
-const S = { me: null, profiles: [], tracks: [], circles: [], students: [], enrollments: [], teachers: [] };
+const S = { me: null, profiles: [], tracks: [], circles: [], students: [], enrollments: [], teachers: [], leaves: [] };
 
 async function loadAll() {
-  const [profiles, tracks, circles, students, enrollments, teachers] = await Promise.all([
+  const [profiles, tracks, circles, students, enrollments, teachers, leaves] = await Promise.all([
     api.list('profiles'), api.list('tracks'), api.list('circles'), api.list('students'), api.list('enrollments'), api.list('teachers'),
+    api.list('student_leaves').catch(() => []),
   ]);
-  Object.assign(S, { teachers: teachers.sort(byName), profiles, tracks: tracks.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id), circles: circles.sort(byName), students: students.sort(byName), enrollments });
+  Object.assign(S, { leaves, teachers: teachers.sort(byName), profiles, tracks: tracks.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id), circles: circles.sort(byName), students: students.sort(byName), enrollments });
 }
 
 const role = () => S.me?.role;
@@ -292,6 +293,8 @@ function myCircles(includeInactive = false) {
     || (isIns() && c.instructor_id === S.me.id)
     || (isStu() && S.enrollments.some((e) => e.active && e.circle_id === c.id && e.student_id === S.me.student_id))));
 }
+// إجازة طالبة: لا تُسجَّل غائبة ولا تظهر في قوائم الإدخال خلال الفترة
+const leaveOf = (eid, date) => S.leaves.find((l) => l.enrollment_id === eid && l.from_date <= date && date <= l.to_date);
 const activeEnrollments = (circleIds) => {
   const set = new Set(circleIds);
   return S.enrollments.filter((e) => e.active && set.has(e.circle_id));
@@ -546,7 +549,7 @@ PAGES.home = async (v) => {
 
   const closedToday = new Set((await api.list('circle_closures', { eq: { closure_date: t } }).catch(() => [])).map((x) => x.circle_id));
   const circleRows = circles.filter((c) => isEntryDay(trackOfCircle(c), t)).map((c) => {
-    const ce = enr.filter((e) => e.circle_id === c.id);
+    const ce = enr.filter((e) => e.circle_id === c.id && !leaveOf(e.id, t));
     const done = todayRecs.filter((r) => enrById[r.enrollment_id].circle_id === c.id).length;
     const cr = r14.filter((r) => enrById[r.enrollment_id].circle_id === c.id);
     const rate = pct(cr.filter(came).length, cr.length);
@@ -710,7 +713,9 @@ PAGES.entry = async (v) => {
     circles.forEach((c) => { chipStatus[c.id] = { total: allEnr.filter((e) => e.circle_id === c.id).length, done: recs.filter((r) => eCircle[r.enrollment_id] === c.id).length }; });
   }
   const template = track?.card_items || [];
-  const enr = activeEnrollments([circle.id]).map((e) => ({ e, s: studentById(e.student_id) })).filter((x) => x.s && x.s.active).sort((a, b) => byName(a.s, b.s));
+  const enrAll = activeEnrollments([circle.id]).map((e) => ({ e, s: studentById(e.student_id) })).filter((x) => x.s && x.s.active).sort((a, b) => byName(a.s, b.s));
+  const enr = enrAll.filter((x) => !leaveOf(x.e.id, ENTRY.date));
+  const onLeave = enrAll.filter((x) => leaveOf(x.e.id, ENTRY.date));
   const existing = enr.length ? await getRecords(ENTRY.date, ENTRY.date, enr.map((x) => x.e.id)) : [];
   const closure = (await api.list('circle_closures', { eq: { circle_id: circle.id, closure_date: ENTRY.date } }).catch(() => []))[0] || null;
   const wd = new Date(ENTRY.date + 'T12:00:00').getDay();
@@ -732,6 +737,7 @@ PAGES.entry = async (v) => {
     <label class="field">اليوم<input class="input" type="date" id="eDate" value="${ENTRY.date}" max="${maxDate}"></label>
   </div>
   ${weekly ? `<div class="banner"><span>مسار ${esc(track.name)} حضوره <b>يومي</b> (${daysText(track.days)}) بلا بطاقات، وتُرسل <b>بطاقة السرد</b> يوم ${DAYS[track.sard_day ?? 3]} بعد السرد على الأهل، وحفظها يسجِّل السرد الأسبوعي تلقائيًّا.</span></div>` : ''}
+  ${onLeave.length ? `<div class="banner"><span>في إجازة هذا اليوم (لا تُسجَّل غائبات): <b>${onLeave.map((x) => esc(x.s.full_name)).join('، ')}</b></span></div>` : ''}
   ${offDay ? `<div class="banner warn"><span>${DAYS[wd]} ليس يوم بطاقات مسار ${esc(track.name)} (${weekly ? `حضور ${daysText(track.days)}، وبطاقة السرد يوم ${DAYS[track.sard_day ?? 3]}` : daysText(track.days)}).</span></div>` : ''}
   ${closure ? `<div class="banner"><span>الحلقة لم تُعقد في هذا اليوم: <b>${CLOSURE[closure.reason]}</b>. لا يُسجَّل غياب للطالبات.</span><button class="btn sm quiet" id="reopen" type="button">إلغاء وإدخال البيانات</button></div>`
     : `<details class="sheet" style="margin-top:12px"><summary style="cursor:pointer"><b>الحلقة لم تُعقد اليوم؟</b> <small>اعتذار المعلمة أو إجازة</small></summary>
@@ -1098,6 +1104,34 @@ function studentForm(s = null) {
   });
 }
 
+// إجازة طالبة معينة: من تاريخ إلى تاريخ، تظهر قائمة الإجازات الحالية وإلغاؤها
+function leaveForm(s, activeEnrs) {
+  const mine = () => S.leaves.filter((l) => activeEnrs.some((e) => e.id === l.enrollment_id)).sort((a, b) => b.from_date.localeCompare(a.from_date));
+  const list = () => mine().map((l) => `<div class="line"><div class="grow"><div class="t num">${esc(fmtShort(l.from_date))} ← ${esc(fmtShort(l.to_date))}</div>${l.note ? `<div class="s">${esc(l.note)}</div>` : ''}</div><button class="btn sm danger" data-del="${l.id}" type="button">إلغاء</button></div>`).join('') || '<div class="empty">لا إجازات مسجلة</div>';
+  modal(`<h2>إجازة ${esc(s.full_name)}</h2>
+    <p style="color:var(--ink-2);margin-bottom:10px">خلال الإجازة لا تُسجَّل غائبة، ولا تظهر في قوائم الإدخال.</p>
+    <div class="toolbar"><label class="field">من<input class="input" type="date" id="lvFrom" value="${today()}"></label><label class="field">إلى<input class="input" type="date" id="lvTo" value="${today()}"></label></div>
+    <label class="field">ملاحظة (اختياري)<input class="input" id="lvNote" maxlength="120"></label>
+    <div class="actions"><button class="btn" id="lvSave" type="button">تسجيل الإجازة</button><button class="btn ghost" data-close type="button">إغلاق</button></div>
+    <h3 style="margin-top:14px">الإجازات</h3><div id="lvList" class="lines">${list()}</div>`,
+  (m, close) => {
+    const bind = () => m.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      try { await api.remove('student_leaves', +b.dataset.del); S.leaves = S.leaves.filter((l) => l.id !== +b.dataset.del); m.querySelector('#lvList').innerHTML = list(); bind(); toast('أُلغيت الإجازة', 'ok'); }
+      catch (err) { toast(translateError(err.message), 'bad'); }
+    }));
+    bind();
+    m.querySelector('#lvSave').onclick = async () => {
+      let a = m.querySelector('#lvFrom').value; let b = m.querySelector('#lvTo').value;
+      if (!a || !b) { toast('حدِّدي التاريخين', 'bad'); return; }
+      if (a > b) [a, b] = [b, a];
+      try {
+        const rows = await Promise.all(activeEnrs.map((e) => api.insert('student_leaves', { enrollment_id: e.id, from_date: a, to_date: b, note: m.querySelector('#lvNote').value.trim() || null, created_by: S.me.id })));
+        S.leaves.push(...rows); close(); toast('سُجِّلت الإجازة 🌿', 'ok'); route();
+      } catch (err) { toast(translateError(err.message), 'bad'); }
+    };
+  });
+}
+
 PAGES.student = async (v, arg) => {
   const s = studentById(+arg);
   if (!s || !visibleStudents().includes(s)) { v.innerHTML = '<div class="wrap"><div class="sheet empty">الطالبة غير موجودة أو خارج نطاق صلاحياتكِ</div></div>'; return; }
@@ -1126,7 +1160,7 @@ PAGES.student = async (v, arg) => {
     <div class="profile"><span class="initial lg rose">${esc(initial(s.full_name))}</span>
       <div class="grow"><h2>${esc(s.full_name)}</h2>
         <div class="choices">${studentCircles(s.id).map((c) => `<span class="tag rose">${esc(c.name)}</span>`).join('') || '<span class="tag gray">بلا حلقة</span>'}${s.active ? '' : '<span class="tag gray">غير نشطة</span>'}</div></div>
-      ${editable ? '<button class="btn sm ghost" id="editStu">تعديل البيانات</button>' : ''}${editable ? (s.active ? '<button class="btn sm danger" id="arcStu">أرشفة</button>' : '<button class="btn sm" id="arcStu">إرجاع من الأرشيف</button>') : ''}</div>
+      ${!isStu() && enrs.some((e) => e.active) ? '<button class="btn sm ghost" id="stuLeave">إجازة</button>' : ''}${editable ? '<button class="btn sm ghost" id="editStu">تعديل البيانات</button>' : ''}${editable ? (s.active ? '<button class="btn sm danger" id="arcStu">أرشفة</button>' : '<button class="btn sm" id="arcStu">إرجاع من الأرشيف</button>') : ''}</div>
     <dl class="facts">
       <div><dt>هاتف الطالبة</dt><dd dir="ltr" style="text-align:right">${esc(s.phone || '—')}</dd></div>
       <div><dt>العمر</dt><dd>${s.age ? `${s.age} سنة` : '—'}</dd></div>
@@ -1165,6 +1199,7 @@ PAGES.student = async (v, arg) => {
       ${r.note ? `<div class="s">ملاحظة: ${esc(r.note)}</div>` : ''}</div>${!isStu() ? `<button class="btn sm quiet" data-rec="${r.id}">تعديل</button>` : ''}</div>`).join('') || '<div class="empty">لا سجل بعد</div>'}
   </div></section></div>`;
 
+  const lv = $('#stuLeave'); if (lv) lv.onclick = () => leaveForm(s, enrs.filter((e) => e.active));
   const ed = $('#editStu'); if (ed) ed.onclick = () => studentForm(s);
   // تعديل سجل يوم أو حذفه (لمن لها صلاحية الحلقة: المشرفة ومسؤولة المسار والقائدة)
   $$('[data-rec]', v).forEach((b) => (b.onclick = () => {
