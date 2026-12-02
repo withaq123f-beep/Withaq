@@ -653,6 +653,7 @@ function readCard(rc) {
   return { sender: rc.sender, name, day, items, excused };
 }
 
+const UNIT_RE = /(^|\s|\d)(ال)?(وجه|اوجه|وجها|وجهه|اوجهه|وجهين|وجهان|صفحه|صفحات|صفحتين|صفحتان)(?=\s|$|\d|\(|\)|،|,)/;
 const WORD_NUM = { 'وجه': 1, 'وجهين': 2, 'وجهان': 2, 'صفحه': 1, 'صفحتين': 2, 'صفحتان': 2, 'نصف': 0.5, 'ربع': 0.25, 'ثمن': 0.125, 'واحد': 1, 'اثنين': 2, 'ثلاث': 3, 'ثلاثه': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'عشر': 10 };
 /** كمية مكتوبة بالكلمات: «وجه ونص» = 1.5، «نص وجه» = 0.5، «وجه واحد» = 1، «٦ أوجه ونصف» = 6.5 */
 function wordQty(v, num) {
@@ -669,15 +670,49 @@ function wordQty(v, num) {
   });
   return any ? total : null;
 }
+/** الأجزاء: «جزئين»، «ثلاثة أجزاء»، «جزء ونصف»، «من جزء ٥ إلى ٧»، «الجزء الأول والثاني»، «الجزء الثالث» (رقم الجزء = جزء واحد). ٢٠ وجهًا للجزء */
+function juzPages(v) {
+  if (!/جز|اجزا/.test(v) || UNIT_RE.test(v)) return null;
+  const ORD = { اول: 1, ثاني: 2, ثالث: 3, رابع: 4, خامس: 5, سادس: 6, سابع: 7, ثامن: 8, تاسع: 9, عاشر: 10 };
+  const CNT = { واحد: 1, واحده: 1, اثنين: 2, اثنان: 2, ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6, سبع: 7, سبعه: 7, ثمان: 8, ثمانيه: 8, تسع: 9, تسعه: 9, عشر: 10, عشره: 10 };
+  let t = v.replace(/(?:ال)?(حادي|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع)\s+عشر/g, (m, w) => String(10 + ({ حادي: 1, ثاني: 2, ثالث: 3, رابع: 4, خامس: 5, سادس: 6, سابع: 7, ثامن: 8, تاسع: 9 })[w]));
+  t = t.replace(/(?:ال)?عشرون|(?:ال)?عشرين/g, '20').replace(/(?:ال)?ثلاثون|(?:ال)?ثلاثين/g, '30');
+  const num = (tok) => { if (tok == null) return null; tok = tok.replace(/^و/, ''); if (/^\d+$/.test(tok)) return +tok; const w = tok.replace(/^ال/, '').replace(/[يه]$/, ''); return ORD[w] ?? ORD[tok.replace(/^ال/, '')] ?? null; };
+  const half = /و\s*نص(ف)?(\s|$)/.test(t) ? 0.5 : 0;
+  // كمية: جزئين / جزءين
+  if (/(^|\s)جز[ءئي]?(ين|ان)(\s|$)/.test(t)) return (2 + half) * 20;
+  // نصف جزء / ربع جزء
+  let m = /(^|\s)(نصف|نص|ربع)\s+(?:ال)?جز[ءئ]?(\s|$)/.exec(t); if (m) return (m[2] === 'ربع' ? 0.25 : 0.5) * 20;
+  // جزء ونصف
+  if (/(^|\s)(?:ال)?جز[ءئ]?\s+و\s*نص(ف)?(\s|$)/.test(t) || /(^|\s)(?:ال)?جز[ءئ]?\s*ونص(ف)?(\s|$)/.test(t)) return 1.5 * 20;
+  // ٣ أجزاء / ثلاثة أجزاء
+  m = /(\d+|[\u0621-\u064A]+)\s*(?:ال)?اجزا[ء]?(\s|$)/.exec(t);
+  if (m) { const n = /^\d+$/.test(m[1]) ? +m[1] : CNT[m[1]]; if (n) return (n + half) * 20; }
+  if (/(^|\s)جز[ءئ]?\s+واحد(\s|$)/.test(t)) return 20;
+  // من جزء ٥ إلى جزء ٧ / جزء ٥ - ٧ / جزء ٥ لجزء ٧
+  m = /(?:ال)?جز[ءئ]?\s*(\S+?)(?:\s+(?:الى|الي|حتي|حتى|ل)\s*|\s*[-–]\s*)(?:ال)?(?:جز[ءئ]?\s*)?(\S+)/.exec(t);
+  if (m) { const a = num(m[1]); const b = num(m[2].replace(/^ل/, '')); if (a && b && a <= 30 && b <= 30 && b >= a) return (b - a + 1) * 20; if (a && a <= 30 && b && b > 30 && b <= 604) { const st = a === 1 ? 1 : 20 * (a - 1) + 2; if (b >= st) return b - st + 1; } }
+  // الجزء الأول والثاني والثالث / الجزء ١ و٢ و٣
+  m = /(?:ال)?جز[ءئ]?\s+((?:\S+\s*(?:\+|،|,)\s*|\S+\s+و\S*\s*)*\S+)/.exec(t);
+  if (m) { const toks = m[1].split(/\s*(?:\+|،|,)\s*|\s+/).map((x) => num(x)).filter((x) => x && x <= 30); if (toks.length >= 2 && new Set(toks).size === toks.length) return toks.length * 20; }
+  // الجزء ٣ / الجزء الثالث: رقم جزء واحد
+  m = /(?:ال)?جز[ءئ]?\s+(\S+)/.exec(t);
+  if (m) { const n = num(m[1]); if (n && n <= 30) return 20; }
+  // جزء عم / جزء تبارك
+  if (/(^|\s)جز[ءئ]?\s+(عم|تبارك)(\s|$)/.test(t) && !/\d|سور/.test(t)) return 20;
+  return null;
+}
 /** مقدار الحفظ أو المراجعة → عدد الأوجه (الصفحات)، ونطاق بالسورة والآية إن كُتب */
 function readAmount(value, label, surahText, surahs) {
   const v = norm(value);
   if (!v || isNegative(value)) return { pages: 0, range: null };
   // الكمية بالأوجه مكتوبة صراحةً («١١ وجه من سورة البقرة»، «وجه من الرحمن (31-55)»، «الوجه الأول من الشورى»)
   // فنعتمدها ولا نحوّل اسم السورة إلى نطاق كامل، ولا نأخذ أرقام الآيات أوجهًا
-  const UNIT = /(^|\s|\d)(ال)?(وجه|اوجه|وجها|وجهه|اوجهه|وجهين|وجهان|صفحه|صفحات|صفحتين|صفحتان)(?=\s|$|\d|\(|\)|،|,)/;
-  if (UNIT.test(v) && !/جز|حزب/.test(v)) {
-    let t = v.replace(/\(([^)]*)\)/g, (m, inner) => (UNIT.test(inner) ? ` ${inner} ` : ' '));
+  const UNIT = UNIT_RE;
+  const COUNT_UNIT = /(\d+(?:[.,]\d+)?|واحد|اثنين|ثلاث\S*|اربع\S*|خمس\S*|ست\S*|سبع\S*|ثمان\S*|تسع\S*|عشر\S*)\s*(?:ال)?(اوجه|وجه|وجها|وجهه|اوجهه|صفحات|صفحه)(?=\s|$|\d|\(|\)|،|,)/;
+  const mixed = /جز|حزب/.test(v) && COUNT_UNIT.test(v); // «٥ أوجه من الجزء ٢»: العدد للأوجه لا للجزء
+  if (UNIT.test(v) && (!/جز|حزب/.test(v) || mixed)) {
+    let t = (mixed ? v.replace(/(?:من|في|ب)?\s*(?:ال)?(?:جز[ءئي]?|حزب)\s*(?:ال)?\S*/g, ' ') : v).replace(/\(([^)]*)\)/g, (m, inner) => (UNIT.test(inner) ? ` ${inner} ` : ' '));
     t = t.replace(/\d+\s*(الى|الي|حتى|حتي|\.{2,}|-)\s*\d+/g, ' ').replace(/(^|\s)من\s*\d+/g, ' ');
     let q2 = null;
     if (/(^|\s)الوجه(\s|$)/.test(t)) { // «الوجه الأول والثاني» أو «الوجه 3»: ترتيب الوجه لا عدده
@@ -688,6 +723,8 @@ function readAmount(value, label, surahText, surahs) {
     }
     if (q2 != null && q2 > 0) return { pages: q2, range: null };
   }
+  if (/(^|\s)حزبين(\s|$)/.test(v)) return { pages: 20, range: null };
+  const jp = juzPages(v); if (jp != null) return { pages: jp, range: null };
   const src = surahText ? `${surahText} ${value}` : value;
   try {
     const pr = parseRange(src, surahs);
