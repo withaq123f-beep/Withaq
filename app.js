@@ -703,7 +703,10 @@ PAGES.entry = async (v) => {
   if (!circles.some((c) => c.id === ENTRY.circleId)) ENTRY.circleId = circles[0].id;
   const circle = circleById(ENTRY.circleId);
   const track = trackOfCircle(circle);
-  if (!ENTRY.dateTouched || !ENTRY.date) ENTRY.date = track?.entry_mode === 'weekly' ? lastEntryDay(track, today()) : today();
+  // تاريخ الإدخال الافتراضي بتوقيت مكة (يتبدل ٧ص) لا بتوقيت جهاز المشرفة، فلا يقفز لليوم التالي عند منتصف الليل عندها
+  const entryToday = () => { const a = today(); const b = taskDay(); return a > b ? a : b; };
+  const entryDefault = taskDay() < today() ? taskDay() : today();
+  if (!ENTRY.dateTouched || !ENTRY.date) ENTRY.date = track?.entry_mode === 'weekly' ? lastEntryDay(track, entryDefault) : entryDefault;
   // حالة كل حلقة من حلقاتها في هذا اليوم (لمن عندها أكثر من حلقة)
   let chipStatus = {};
   if (circles.length > 1 && circles.length <= 8) {
@@ -726,7 +729,7 @@ PAGES.entry = async (v) => {
   // بطاقة الأنصبة الأسبوعية تلصقها المشرفة أو مسؤولة المسار أو القائدة، ويمكن إدخالها قبل يوم السرد بيوم أو يومين باختيار تاريخ يوم السرد
   const cardLocked = false; // المشرفة أيضًا تُدخل بطاقة الأنصبة
   const canCardWeekly = weekly && canEnter();
-  const maxDate = (() => { if (!canCardWeekly) return today(); let d = today(); for (let i = 0; i <= 2; i++) { if (new Date(d + 'T12:00:00').getDay() === (track.sard_day ?? 3)) return d; d = addDays(d, 1); } return today(); })();
+  const maxDate = (() => { if (!canCardWeekly) return entryToday(); let d = today(); for (let i = 0; i <= 2; i++) { if (new Date(d + 'T12:00:00').getDay() === (track.sard_day ?? 3)) return d; d = addDays(d, 1); } return today(); })();
 
   v.innerHTML = `<div class="wrap">
   ${cartouche('الإدخال من الواتساب', `${esc(circle.name)}، مسار ${esc(track?.name || '')}`)}
@@ -771,7 +774,7 @@ PAGES.entry = async (v) => {
         return `<article class="stu card-review" data-eid="${x.e.id}"><div class="stu-head"><span class="initial">${esc(initial(x.s.full_name))}</span><b>${esc(x.s.full_name)}</b></div>
           <label class="field">الحالة<select class="input sm sv-att" aria-label="الحالة">${Object.entries(ATT).map(([k, l]) => `<option value="${k}"${r.attendance === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
           <div class="card-items">${items.map((it, j) => `<div class="ci"><span>${esc(it.label)}</span><input class="input sm ci-in sv-in" data-j="${j}" data-key="${esc(it.key)}" data-label="${esc(it.label)}" value="${esc(it.value)}" aria-label="${esc(it.label)}"></div>`).join('')}</div></article>`; }).join('')}</div>
-      <div class="save-dock"><button class="btn" id="saveSaved" type="button">حفظ التعديلات</button></div></details>`;
+      <div class="actions" style="margin-top:10px"><button class="btn" id="saveSaved" type="button">حفظ التعديلات</button></div></details>`;
   }
   const savedEl = $('#savedList');
   if (savedEl) {
@@ -798,7 +801,7 @@ PAGES.entry = async (v) => {
         }
         rows.push(base);
       });
-      if (!rows.length) { toast('لم تعدِّلي شيئًا بعد', 'bad'); return; }
+      if (!rows.length) { toast($('#saveCards') ? 'لا تعديل هنا. لحفظ البطاقات التي قرأتِها اضغطي «حفظ الإدخال» أسفل الصفحة' : 'لم تعدِّلي شيئًا بعد', 'bad'); return; }
       const btn = $('#saveSaved'); btn.disabled = true;
       try {
         await api.upsert('daily_records', rows, 'enrollment_id,record_date');
@@ -851,7 +854,7 @@ PAGES.entry = async (v) => {
 
   $('#eCircle').onchange = (e) => { ENTRY.circleId = +e.target.value; ENTRY.text = ''; ENTRY.dateTouched = false; route(); };
   $$('.cchip', v).forEach((b) => (b.onclick = () => { if (+b.dataset.cid === ENTRY.circleId) return; ENTRY.circleId = +b.dataset.cid; ENTRY.text = ''; route(); }));
-  $('#eDate').onchange = (e) => { if (e.target.value) { ENTRY.date = e.target.value; ENTRY.dateTouched = true; route(); } };
+  $('#eDate').onchange = (e) => { if (e.target.value > maxDate) { toast('لا يمكن اختيار تاريخ في المستقبل. تأكدي من الشهر واليوم', 'bad'); e.target.value = ENTRY.date; return; } if (e.target.value) { ENTRY.date = e.target.value; ENTRY.dateTouched = true; route(); } };
   $('#cardsText').oninput = (e) => { ENTRY.text = e.target.value; };
   $('#readCards').onclick = () => readAndReview();
 
