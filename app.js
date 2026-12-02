@@ -75,13 +75,13 @@ function lastEntryDay(track, upTo) {
   for (let i = 0; i < 7; i++) { if (isEntryDay(track, d)) return d; d = addDays(d, -1); }
   return upTo;
 }
-// ---- توقيت مكة (UTC+3) لمهام مسؤولات المسارات: تُغلق مهام اليوم الساعة ٥ صباحًا من اليوم التالي ----
+// ---- توقيت مكة (UTC+3) لمهام مسؤولات المسارات: تُغلق مهام اليوم الساعة ٧ صباحًا من اليوم التالي ----
 function meccaNow() { return new Date(Date.now() + 3 * 3600e3); }
 function taskDay() {
-  const m = meccaNow(); if (m.getUTCHours() < 5) m.setUTCDate(m.getUTCDate() - 1);
+  const m = meccaNow(); if (m.getUTCHours() < 7) m.setUTCDate(m.getUTCDate() - 1);
   return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, '0')}-${String(m.getUTCDate()).padStart(2, '0')}`;
 }
-function taskDeadline(d) { const [y, mo, da] = d.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, da + 1, 2, 0, 0)); } // ٥ص مكة = ٢ UTC
+function taskDeadline(d) { const [y, mo, da] = d.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, da + 1, 4, 0, 0)); } // ٧ص مكة = ٤ UTC
 function taskOpen(d) { return d <= taskDay() && Date.now() < taskDeadline(d).getTime(); }
 function timeLeft(d) {
   const ms = taskDeadline(d).getTime() - Date.now(); if (ms <= 0) return '';
@@ -1603,7 +1603,7 @@ PAGES.settings = async (v) => {
 
 /* =========================================================
    المهام اليومية لمسؤولات المسارات
-   لكل حلقة: عدد الحاضرات والغائبات والمعتذرات، وتُغلق ٥ صباحًا بتوقيت مكة
+   لكل حلقة: عدد الحاضرات والغائبات والمعتذرات، وتُغلق ٧ صباحًا بتوقيت مكة
    ========================================================= */
 const TASK = { date: null, open: null };
 const tracksOn = (date) => S.tracks.filter((t) => isEntryDay(t, date));
@@ -1624,7 +1624,7 @@ PAGES.tasks = async (v) => {
   const open = taskOpen(date);
   const left = timeLeft(date);
   const dateLine = `${fmtDate(date)}${date === current ? '' : ' (يوم سابق)'}`;
-  const deadlineLine = open ? `تُغلق المهام بعد ${left}، الساعة ٥ صباحًا بتوقيت مكة` : (date > current ? 'لم يبدأ هذا اليوم بعد' : 'انتهى وقت هذه المهام');
+  const deadlineLine = open ? `تُغلق المهام بعد ${left}، الساعة ٧ صباحًا بتوقيت مكة` : (date > current ? 'لم يبدأ هذا اليوم بعد' : 'انتهى وقت هذه المهام');
 
   // ---------- مسؤولة المسار ----------
   if (isSup()) {
@@ -1693,7 +1693,7 @@ PAGES.tasks = async (v) => {
     <div><div class="n olive num">${complete}</div><div class="l">مسؤولة أتمَّت مهامها</div></div>
     <div><div class="n red num">${rows.length - complete}</div><div class="l">لم تُتم بعد</div></div>
     <div><div class="n num">${rows.reduce((n, r) => n + r.present, 0)}</div><div class="l">حاضرة (حسب المهام)</div></div>
-    <div><div class="n num" style="font-size:1.1rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${open ? 'حتى إغلاق المهام (٥ص مكة)' : deadlineLine}</div></div>
+    <div><div class="n num" style="font-size:1.1rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${open ? 'حتى إغلاق المهام (٧ص مكة)' : deadlineLine}</div></div>
   </div>
   <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
   ${rows.length ? `<section class="sheet"><div class="lines">${rows.map((r) => {
