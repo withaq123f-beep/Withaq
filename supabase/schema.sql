@@ -380,7 +380,7 @@ create policy staff_att_write on public.staff_attendance for all
 create or replace function public.task_open(d date) returns boolean
 language sql stable as $$
   select d <= (now() at time zone 'Asia/Riyadh')::date
-     and (now() at time zone 'Asia/Riyadh') < (d + interval '1 day 5 hours')
+     and (now() at time zone 'Asia/Riyadh') < (d + interval '1 day 7 hours')
 $$;
 
 drop policy if exists tasks_select on public.daily_tasks;
