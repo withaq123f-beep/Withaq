@@ -747,7 +747,7 @@ PAGES.entry = async (v) => {
       <div class="toolbar" style="margin-top:10px"><label class="field">السبب<select class="input" id="clReason"><option value="teacher_excused">اعتذار المعلمة</option>${track?.allow_leave !== false ? '<option value="leave">إجازة</option>' : ''}</select></label>
       <button class="btn" id="closeCircle" type="button">تسجيل أن الحلقة لم تُعقد</button></div></details>`}
   ${cardLocked ? `<div class="banner"><span>بطاقة الأنصبة لمسار ${esc(track.name)} تُدخلها <b>مسؤولة المسار</b>، وحضورك يكون في أيام الحضور (${esc(daysText(track.days))}).</span></div>` : ''}
-  ${attendOnly && canCardWeekly ? `<div class="banner"><span>لإدخال <b>بطاقة الأنصبة</b> اختاري من حقل «اليوم» يوم السرد (${DAYS[track.sard_day ?? 3]}).</span></div>` : ''}
+  ${(attendOnly || offDay) && canCardWeekly ? `<div class="banner"><span>هذا اليوم ليس يوم <b>بطاقة الأنصبة</b>. البطاقات تُلصق في يوم السرد (${DAYS[track.sard_day ?? 3]}).</span><button class="btn sm" id="goSard" type="button">الانتقال ليوم السرد لإدخال البطاقات</button></div>` : ''}
   ${attendOnly && !closure ? attendanceSheet() : ''}
   <section class="sheet"${attendOnly || cardLocked || closure ? ' hidden' : ''}>
     <h2>بطاقات اليوم <small>${existing.length ? `سبق حفظ ${existing.length} من ${enr.length}، والحفظ الجديد يحدِّثها` : `${enr.length} طالبة في الحلقة`}</small></h2>
@@ -857,6 +857,8 @@ PAGES.entry = async (v) => {
   $('#eDate').onchange = (e) => { if (e.target.value > maxDate) { toast('لا يمكن اختيار تاريخ في المستقبل. تأكدي من الشهر واليوم', 'bad'); e.target.value = ENTRY.date; return; } if (e.target.value) { ENTRY.date = e.target.value; ENTRY.dateTouched = true; route(); } };
   $('#cardsText').oninput = (e) => { ENTRY.text = e.target.value; };
   $('#readCards').onclick = () => readAndReview();
+  const goSard = $('#goSard');
+  if (goSard) goSard.onclick = () => { let d = maxDate; for (let i = 0; i < 7 && new Date(d + 'T12:00:00').getDay() !== (track.sard_day ?? 3); i++) d = addDays(d, -1); ENTRY.date = d; ENTRY.dateTouched = true; route(); };
 
   function readAndReview() {
     const text = $('#cardsText').value;
