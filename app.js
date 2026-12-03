@@ -1718,10 +1718,15 @@ PAGES.tasks = async (v) => {
 
   // ---------- القائدة: من أتمَّت ومن لم تُتم ----------
   const leads = (tid) => S.profiles.filter((p) => p.role === 'supervisor' && trackIdsOf(p).includes(tid));
+  // أعداد من إدخال المشرفات نفسه، تُعرض للقائدة حين لا تكون مسؤولة المسار قد حفظت مهمتها بعد
+  const aEnr = activeEnrollments(cids); const aRecs = aEnr.length ? await getRecords(date, date, aEnr.map((e) => e.id)) : [];
+  const aCircle = Object.fromEntries(aEnr.map((e) => [e.id, e.circle_id]));
+  const entryOf = (cid) => { const rs = aRecs.filter((r) => aCircle[r.enrollment_id] === cid); if (!rs.length) return null; return { present_count: rs.filter((r) => r.attendance === 'present' || r.attendance === 'late').length, absent_count: rs.filter((r) => r.attendance === 'absent').length, excused_count: rs.filter((r) => r.attendance === 'excused').length }; };
+  const figures = (cid) => byCircle[cid] || entryOf(cid);
   const rows = myTracks.map((t) => {
     const cs = circles.filter((c) => c.track_id === t.id);
     const done = cs.filter((c) => isDone(c.id)).length;
-    const sum = (k) => cs.reduce((n, c) => n + (byCircle[c.id]?.[k] || 0), 0);
+    const sum = (k) => cs.reduce((n, c) => n + (figures(c.id)?.[k] || 0), 0);
     return { t, cs, done, total: cs.length, present: sum('present_count'), absent: sum('absent_count'), excused: sum('excused_count') };
   });
   const complete = rows.filter((r) => r.total && r.done === r.total).length;
@@ -1730,7 +1735,7 @@ PAGES.tasks = async (v) => {
   <div class="strip">
     <div><div class="n olive num">${complete}</div><div class="l">مسؤولة أتمَّت مهامها</div></div>
     <div><div class="n red num">${rows.length - complete}</div><div class="l">لم تُتم بعد</div></div>
-    <div><div class="n num">${rows.reduce((n, r) => n + r.present, 0)}</div><div class="l">حاضرة (حسب المهام)</div></div>
+    <div><div class="n num">${rows.reduce((n, r) => n + r.present, 0)}</div><div class="l">حاضرة (المهام، وإدخال المشرفات لما لم يُحفظ)</div></div>
     <div><div class="n num" style="font-size:1.1rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${open ? 'حتى إغلاق المهام (٧ص مكة)' : deadlineLine}</div></div>
   </div>
   <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
@@ -1741,7 +1746,7 @@ PAGES.tasks = async (v) => {
       <div class="s num">${r.present} حاضرة، ${r.absent} غائبة، ${r.excused} معتذرة</div></div>
       <span class="tag ${st[0]}">${st[1]}</span></summary>
       <div class="table-wrap" style="margin:4px 0 12px"><table><thead><tr><th>الحلقة</th><th>الحاضرات</th><th>الغائبات</th><th>المعتذرات</th><th>الحالة</th></tr></thead><tbody>
-      ${r.cs.map((c) => { const x = byCircle[c.id]; return `<tr><td>${esc(c.name)}</td><td class="num">${x ? x.present_count : '—'}</td><td class="num">${x ? x.absent_count : '—'}</td><td class="num">${x ? x.excused_count : '—'}</td><td>${x ? '<span class="tag olive">تمَّت</span>' : closedBy[c.id] ? `<span class="tag blue">لم تُعقد · ${CLOSURE[closedBy[c.id].reason] || ''}</span>` : '<span class="tag red">لم تتم</span>'}</td></tr>`; }).join('')}
+      ${r.cs.map((c) => { const x = byCircle[c.id]; const f = figures(c.id); return `<tr><td>${esc(c.name)}</td><td class="num">${f ? f.present_count : '—'}</td><td class="num">${f ? f.absent_count : '—'}</td><td class="num">${f ? f.excused_count : '—'}</td><td>${x ? '<span class="tag olive">تمَّت</span>' : closedBy[c.id] ? `<span class="tag blue">لم تُعقد · ${CLOSURE[closedBy[c.id].reason] || ''}</span>` : f ? '<span class="tag amber">إدخال المشرفة، لم تُحفظ المهمة</span>' : '<span class="tag red">لم تتم</span>'}</td></tr>`; }).join('')}
       </tbody></table></div></details>`;
   }).join('')}</div></section>` : '<div class="sheet empty">لا مسارات لها حلقات في هذا اليوم.</div>'}</div>`;
   $('#tDate').onchange = (e) => { if (e.target.value) { TASK.date = e.target.value; route(); } };
