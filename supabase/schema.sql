@@ -654,3 +654,27 @@ drop policy if exists student_leaves_select on public.student_leaves;
 create policy student_leaves_select on public.student_leaves for select using (public.is_staff() or public.can_manage_enrollment(enrollment_id));
 drop policy if exists student_leaves_write on public.student_leaves;
 create policy student_leaves_write on public.student_leaves for all using (public.can_manage_enrollment(enrollment_id)) with check (public.can_manage_enrollment(enrollment_id));
+alter table public.weekly_sard add column if not exists status text;
+update public.weekly_sard set status = case when done then 'sard' else 'not' end where status is null;
+alter table public.weekly_sard drop constraint if exists weekly_sard_status_chk;
+alter table public.weekly_sard add constraint weekly_sard_status_chk check (status in ('sard','not','excused'));
+
+alter table public.daily_records add column if not exists compensated boolean not null default false;
+
+create table if not exists public.events (
+  id bigserial primary key,
+  kind text not null check (kind in ('exam','holiday','registration','party','closing','other')),
+  title text not null,
+  event_date date not null,
+  end_date date,
+  note text,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (end_date is null or end_date >= event_date)
+);
+create index if not exists events_date_idx on public.events(event_date);
+alter table public.events enable row level security;
+drop policy if exists events_select on public.events;
+create policy events_select on public.events for select using (public.is_member());
+drop policy if exists events_write on public.events;
+create policy events_write on public.events for all using (public.is_admin()) with check (public.is_admin());
