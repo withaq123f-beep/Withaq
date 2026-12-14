@@ -526,15 +526,15 @@ async function route() {
 const HOMEF = { mode: 'today', from: '', to: '' };
 /* التقصير المتتالي: كل أيام البطاقة في آخر ١٤ يومًا (إنذار) أو ٣٠ (حدّ الحذف) فيها بنود ناقصة.
    الغياب لا يُحسب تقصيرًا ويقطع التتابع، والمعتذرة وأيام الإجازة تُتجاوز، و«تم التعويض» لا يُحسب. */
-function shortfallLevel(enr, recs, t = today()) {
+function shortfallLevel(enr, recs, t = today(), kind = 'short') {
   const track = trackOfCircle(circleById(enr.circle_id)); const weekly = track?.entry_mode === 'weekly';
   const mine = recs.filter((r) => r.enrollment_id === enr.id && r.attendance !== 'excused' && !leaveOf(enr.id, r.record_date)
-    && (r.shortcoming || r.compensated || r.attendance === 'absent' || (Array.isArray(r.card) && r.card.length)));
+    && (kind === 'absent' ? true : (r.shortcoming || r.compensated || r.attendance === 'absent' || (Array.isArray(r.card) && r.card.length))));
   const test = (days, min) => {
     const from = addDays(t, -(days - 1));
     if (enr.started_at && enr.started_at > from) return false;
     const w = mine.filter((r) => r.record_date >= from && r.record_date <= t);
-    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : 4) && w.every((r) => r.shortcoming && !r.compensated);
+    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : 4) && w.every((r) => (kind === 'absent' ? r.attendance === 'absent' : r.shortcoming && !r.compensated));
   };
   if (test(30, weekly ? 3 : 10)) return 'limit';
   if (test(14, weekly ? 2 : 4)) return 'warn';
@@ -596,6 +596,7 @@ PAGES.home = async (v) => {
   const shorters = Object.entries(shortBy).filter(([, n]) => n >= 3).map(([id, n]) => ({ e: enrById[id], n })).sort((a, b) => b.n - a.n).slice(0, 6);
   const levelOf = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t); if (l) levelOf[e.id] = l; });
   const warnList = enr.filter((e) => levelOf[e.id] === 'warn'); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
+  const absLimit = enr.filter((e) => shortfallLevel(e, recs, t, 'absent') === 'limit');
   const stuLine = (e, tag) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}</a>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
@@ -720,6 +721,10 @@ PAGES.home = async (v) => {
     ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
     ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
   </div></section></div>
+  <section class="sheet" style="margin-top:16px"><h2>وصلن حدّ الحذف بالغياب <small>غائبات في كل أيام الحضور ٣٠ يومًا متتالية</small></h2><div class="lines">
+    ${absLimit.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+    ${absLimit.length ? '<p class="hint-line" style="padding:8px 4px 0">قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
+  </div></section>
   <section class="sheet" style="margin-top:16px"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
     ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات 🌿</div>'}
   </div></section></div></div>`;
