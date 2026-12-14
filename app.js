@@ -716,11 +716,12 @@ PAGES.home = async (v) => {
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
       <span class="tag olive">${Math.round(rate * 100)}٪${ab ? `، ${ab} غياب` : '، بلا غياب'}</span></a>`).join('') || '<div class="empty">لا بيانات كافية بعد</div>'}
   </div></section>
-  <section class="sheet"><h2>تقصير في بنود البطاقة <small>إنذار: ١٤ يومًا متتالية، حدّ الحذف: ٣٠</small></h2><div class="lines">
-    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('')}
-    ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('')}
-    ${limitList.length || warnList.length ? '' : '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
-    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">«حدّ الحذف» قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
+  <section class="sheet"><h2>وصلن حدّ الحذف <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
+    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
+  </div></section></div>
+  <section class="sheet" style="margin-top:16px"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
+    ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات 🌿</div>'}
   </div></section></div></div>`;
   $$('[data-circle]', v).forEach((a) => a.addEventListener('click', () => { ENTRY.circleId = +a.dataset.circle; ENTRY.date = today(); }));
   $$('[data-rm]', v).forEach((b) => (b.onclick = () => { HOMEF.mode = b.dataset.rm; if (HOMEF.mode === 'day' && !HOMEF.from) HOMEF.from = t; if (HOMEF.mode === 'range') { HOMEF.from = HOMEF.from || addDays(t, -6); HOMEF.to = HOMEF.to || t; } route(); }));
