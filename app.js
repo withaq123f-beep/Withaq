@@ -577,9 +577,6 @@ PAGES.home = async (v) => {
   }).filter((x) => x.ce.length).sort((a, b) => ((a.done >= a.ce.length) || closedToday.has(a.c.id)) - ((b.done >= b.ce.length) || closedToday.has(b.c.id)) || a.rate - b.rate);
   const shownRows = circleRows.slice(0, 10); const hiddenDone = circleRows.length - shownRows.length;
 
-  const abs = {};
-  r14.forEach((r) => { if (r.attendance === 'absent') abs[r.enrollment_id] = (abs[r.enrollment_id] || 0) + 1; });
-  const absentees = Object.entries(abs).filter(([, n]) => n >= 3).map(([id, n]) => ({ e: enrById[id], n })).sort((a, b) => b.n - a.n).slice(0, 6);
 
   const memo = {};
   recs.filter((r) => r.record_date >= from7).forEach((r) => {
@@ -591,12 +588,10 @@ PAGES.home = async (v) => {
   const scope = isAdmin() ? 'كل حلقات المقرأة' : isSup() ? trackNames(myTrackIds()) : circles.map((c) => c.name).join('، ') || ('لم تُسنَد إليكِ حلقة بعد.' + unlinkedHint());
   const juz = monthPages / 20;
   const shortToday = todayRecs.filter((r) => r.shortcoming).length;
-  const shortBy = {};
-  r14.forEach((r) => { if (r.shortcoming) shortBy[r.enrollment_id] = (shortBy[r.enrollment_id] || 0) + 1; });
-  const shorters = Object.entries(shortBy).filter(([, n]) => n >= 3).map(([id, n]) => ({ e: enrById[id], n })).sort((a, b) => b.n - a.n).slice(0, 6);
   const levelOf = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t); if (l) levelOf[e.id] = l; });
   const warnList = enr.filter((e) => levelOf[e.id] === 'warn'); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
-  const absLimit = enr.filter((e) => shortfallLevel(e, recs, t, 'absent') === 'limit');
+  const absLvl = (e) => shortfallLevel(e, recs, t, 'absent');
+  const absLimit = enr.filter((e) => absLvl(e) === 'limit'); const absWarn = enr.filter((e) => absLvl(e) === 'warn');
   const stuLine = (e, tag) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}</a>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
@@ -694,18 +689,11 @@ PAGES.home = async (v) => {
         <span class="tag ${st[0]}">${st[1]}</span></a>`).join('') || '<div class="empty">لا توجد حلقات فيها طالبات بعد</div>'}
       ${hiddenDone > 0 ? `<p class="hint-line" style="padding:8px 4px 0">و${hiddenDone} حلقات أخرى، التفاصيل في التقارير</p>` : ''}
     </div></section>
-    <section class="sheet"><h2>غياب متكرر <small>٣ مرات فأكثر في أسبوعين</small></h2><div class="lines">
-      ${absentees.map(({ e, n }) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
-        <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
-        <span class="tag red">${n} غياب</span></a>`).join('') || '<div class="empty">لا غياب متكرر، الحمد لله 🌿</div>'}
+    <section class="sheet"><h2>إنذار الغياب <small>غائبات في كل أيام الحضور ١٤ يومًا متتالية</small></h2><div class="lines">
+      ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
     </div></section>
   </div>
   <div class="split" style="margin-top:16px">
-  <section class="sheet"><h2>تقصير متكرر <small>٣ مرات فأكثر في أسبوعين</small></h2><div class="lines">
-    ${shorters.map(({ e, n }) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
-      <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
-      <span class="tag amber">${n} تقصير</span></a>`).join('') || '<div class="empty">لا تقصير متكرر 🌿</div>'}
-  </div></section>
   <section class="sheet"><h2>الأكثر حفظًا هذا الأسبوع</h2><div class="lines">
     ${top.map(([sid, n], i) => `<a class="line" href="#/student/${sid}"><span class="rank">${i + 1}</span>
       <div class="grow"><div class="t">${esc(studentById(+sid)?.full_name)}</div><div class="s">${esc(studentCircles(+sid).map((c) => c.name).join('، '))}</div></div>
