@@ -401,6 +401,7 @@ textarea.cards-box { min-height: 220px; font-size: .92rem; line-height: 1.8; }
 .trail i { width: 10px; height: 10px; border-radius: 3px; background: #efe6ea; display: inline-block; }
 .trail i.done { background: var(--olive); }
 .trail i.miss { background: var(--red); }
+.trail i.exc { background: var(--blue, #3b6fa5); }
 
 /* حلقات المشرفة: أزرار بحالة كل حلقة */
 .circle-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 14px; }
