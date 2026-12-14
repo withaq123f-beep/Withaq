@@ -526,15 +526,15 @@ async function route() {
 const HOMEF = { mode: 'today', from: '', to: '' };
 /* التقصير المتتالي: كل أيام البطاقة في آخر ١٤ يومًا (إنذار) أو ٣٠ (حدّ الحذف) فيها بنود ناقصة.
    الغياب لا يُحسب تقصيرًا ويقطع التتابع، والمعتذرة وأيام الإجازة تُتجاوز، و«تم التعويض» لا يُحسب. */
-function shortfallLevel(enr, recs, t = today(), kind = 'short') {
+function shortfallLevel(enr, recs, t = today()) {
   const track = trackOfCircle(circleById(enr.circle_id)); const weekly = track?.entry_mode === 'weekly';
   const mine = recs.filter((r) => r.enrollment_id === enr.id && r.attendance !== 'excused' && !leaveOf(enr.id, r.record_date)
-    && (kind === 'absent' ? true : (r.shortcoming || r.compensated || r.attendance === 'absent' || (Array.isArray(r.card) && r.card.length))));
+    && (r.shortcoming || r.compensated || r.attendance === 'absent' || (Array.isArray(r.card) && r.card.length)));
   const test = (days, min) => {
     const from = addDays(t, -(days - 1));
     if (enr.started_at && enr.started_at > from) return false;
     const w = mine.filter((r) => r.record_date >= from && r.record_date <= t);
-    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : 4) && w.every((r) => (kind === 'absent' ? r.attendance === 'absent' : r.shortcoming && !r.compensated));
+    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : 4) && w.every((r) => r.shortcoming && !r.compensated);
   };
   if (test(30, weekly ? 3 : 10)) return 'limit';
   if (test(14, weekly ? 2 : 4)) return 'warn';
@@ -596,8 +596,6 @@ PAGES.home = async (v) => {
   const shorters = Object.entries(shortBy).filter(([, n]) => n >= 3).map(([id, n]) => ({ e: enrById[id], n })).sort((a, b) => b.n - a.n).slice(0, 6);
   const levelOf = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t); if (l) levelOf[e.id] = l; });
   const warnList = enr.filter((e) => levelOf[e.id] === 'warn'); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
-  const absLevel = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t, 'absent'); if (l) absLevel[e.id] = l; });
-  const absLimit = enr.filter((e) => absLevel[e.id] === 'limit'); const absWarn = enr.filter((e) => absLevel[e.id] === 'warn');
   const stuLine = (e, tag) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}</a>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
@@ -723,12 +721,7 @@ PAGES.home = async (v) => {
     ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('')}
     ${limitList.length || warnList.length ? '' : '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
     ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">«حدّ الحذف» قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
-  </div></section></div>
-  <section class="sheet" style="margin-top:16px"><h2>إنذار الغياب <small>غائبة في كل أيام الحضور: ١٤ يومًا إنذار، ٣٠ يومًا حدّ الحذف</small></h2><div class="lines">
-    ${absLimit.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('')}
-    ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('')}
-    ${absLimit.length || absWarn.length ? '' : '<div class="empty">لا غياب متتابع، الحمد لله 🌿</div>'}
-  </div></section></div>`;
+  </div></section></div></div>`;
   $$('[data-circle]', v).forEach((a) => a.addEventListener('click', () => { ENTRY.circleId = +a.dataset.circle; ENTRY.date = today(); }));
   $$('[data-rm]', v).forEach((b) => (b.onclick = () => { HOMEF.mode = b.dataset.rm; if (HOMEF.mode === 'day' && !HOMEF.from) HOMEF.from = t; if (HOMEF.mode === 'range') { HOMEF.from = HOMEF.from || addDays(t, -6); HOMEF.to = HOMEF.to || t; } route(); }));
   const hd = $('#hDay'); if (hd) hd.onchange = (e) => { if (e.target.value) { HOMEF.from = e.target.value; route(); } };
