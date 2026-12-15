@@ -743,7 +743,7 @@ PAGES.home = async (v) => {
   <section class="sheet"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
     ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات 🌿</div>'}
   </div></section>
-  <section class="sheet"><h2>وصلن حدّ الحذف <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
+  <section class="sheet"><h2>وصلن حدّ الحذف بالتقصير <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
     ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'تقصير في بنود البطاقة ٣٠ يومًا متتالية')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
     ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
   </div></section>
