@@ -339,7 +339,7 @@ td.num { font-variant-numeric: tabular-nums; }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 
 #toasts { position: fixed; top: 16px; inset-inline: 0; z-index: 90; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
-.toast { background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .92rem; animation: rise .2s var(--ease); max-width: 92vw; }
+.toast { background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 18px; white-space: pre-line; text-align: center; font-size: .92rem; animation: rise .2s var(--ease); max-width: 92vw; }
 .toast.ok { background: var(--olive-deep); }
 .toast.bad { background: var(--red); }
 
