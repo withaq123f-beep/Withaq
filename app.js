@@ -1745,8 +1745,9 @@ async function commitmentSection() {
     if (!exp.length) return;
     const miss = exp.filter((d) => !entered[c.id]?.has(d));
     const who = c.teacher_id ? profileName(c.teacher_id) : (instructorName(c) || 'بلا مشرفة');
-    const o = (by[who] ||= { who, exp: 0, miss: [], circles: [] });
+    const o = (by[who] ||= { who, exp: 0, miss: [], circles: [], per: [] });
     o.exp += exp.length; o.miss.push(...miss.map((d) => ({ d, c: c.name }))); o.circles.push(c.name);
+    o.per.push({ name: c.name, exp: exp.length, miss });
   });
   const all = Object.values(by);
   const good = all.filter((o) => !o.miss.length).sort((a, b) => a.who.localeCompare(b.who, 'ar'));
@@ -1757,7 +1758,7 @@ async function commitmentSection() {
       ${good.map((o) => `<div class="line"><div class="grow"><div class="t">${esc(o.who)}</div><div class="s">${esc(o.circles.join('، '))}</div></div><span class="tag olive">${o.exp} من ${o.exp} يوم</span></div>`).join('') || '<div class="empty">لا أحد بعد</div>'}
     </div></section>
     <section class="sheet"><h2>غير ملتزمات <small>${range}</small></h2><div class="lines">
-      ${bad.map((o) => `<div class="line"><div class="grow"><div class="t">${esc(o.who)}</div><div class="s">لم تُدخل: ${esc(o.miss.map((m) => `${m.c} ${fmtShort(m.d)}`).join('، '))}</div></div><span class="tag red">${o.exp - o.miss.length} من ${o.exp} يوم</span></div>`).join('') || '<div class="empty">الجميع ملتزمات، الحمد لله 🌿</div>'}
+      ${bad.map((o) => `<div class="line"><div class="grow"><div class="t">${esc(o.who)}</div><div class="s">${o.per.map((x) => (x.miss.length ? `<div>✗ ${esc(x.name)}: لم تُدخل ${esc(x.miss.map((d) => fmtShort(d)).join('، '))} <b class="num">(${x.exp - x.miss.length} من ${x.exp})</b></div>` : `<div>✓ ${esc(x.name)}: ملتزمة <b class="num">(${x.exp} من ${x.exp})</b></div>`)).join('')}</div></div><span class="tag red">${o.exp - o.miss.length} من ${o.exp} يوم</span></div>`).join('') || '<div class="empty">الجميع ملتزمات، الحمد لله 🌿</div>'}
     </div></section></div>`;
 }
 
