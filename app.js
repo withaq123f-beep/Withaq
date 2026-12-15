@@ -192,13 +192,21 @@ function applyFilters(rows, f = {}) {
 function supabaseBackend() {
   let sb;
   const email = (u) => String(u).trim().toLowerCase();
-  const run = async (p) => { const { data, error } = await p; if (error) throw new Error(translateError(error.message)); return data; };
+  // مهلة للطلبات: لا يبقى زر «حفظ» معلَّقًا بلا نهاية إن تعثّر الاتصال أو قفل الجلسة
+  const TIMEOUT_MS = 30000;
+  const withTimeout = (p) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('الاتصال بطيء أو انقطع. لم يتأكد الحفظ، اضغطي مرة أخرى بعد قليل (إعادة الحفظ آمنة).')), TIMEOUT_MS);
+    Promise.resolve(p).then((x) => { clearTimeout(timer); resolve(x); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+  const run = async (p) => { const { data, error } = await withTimeout(p); if (error) throw new Error(translateError(error.message)); return data; };
+  const isNet = (e) => /fetch|network|NetworkError|Load failed|الاتصال/i.test(e?.message || '');
   const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('تعذَّر تحميل مكتبة Supabase')); document.head.appendChild(s); });
   return {
     mode: 'live',
     async init() {
       await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
-      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+      // قفل الجلسة الافتراضي (navigator.locks) قد يعلق الطلبات في الجوال وعند فتح أكثر من تبويب؛ نستبدله بقفل بسيط
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { lock: async (_name, _timeout, fn) => fn() } });
     },
     async currentProfile() {
       const { data } = await sb.auth.getSession();
@@ -234,7 +242,9 @@ function supabaseBackend() {
         for (const [k, v] of Object.entries(f.in || {})) q = q.in(k, v.length ? v : [-1]);
         for (const [k, v] of Object.entries(f.gte || {})) q = q.gte(k, v);
         for (const [k, v] of Object.entries(f.lte || {})) q = q.lte(k, v);
-        const rows = await run(q.order('id').range(from, from + step - 1));
+        let rows;
+        try { rows = await run(q.order('id').range(from, from + step - 1)); }
+        catch (e) { if (!isNet(e)) throw e; rows = await run(q.order('id').range(from, from + step - 1)); } // إعادة محاولة واحدة للقراءة
         out.push(...rows);
         if (rows.length < step) break;
       }
@@ -509,15 +519,25 @@ function renderShell() {
 }
 
 const PAGES = {};
+// تسلسل التنقّل: صفحة واحدة تُرسَم في كل مرة، وآخر ضغطة هي التي تُعرض.
+// (سابقًا كانت الصفحات البطيئة تنتهي بترتيب مختلف فتظهر صفحة غير التي ضُغطت)
+let ROUTING = false; let ROUTE_AGAIN = false; let ROUTE_T0 = 0;
 async function route() {
-  const [, page = 'home', arg] = (location.hash || '#/home').split('/');
-  const allowed = navItems().map(([k]) => k).concat(['student']);
-  const key = allowed.includes(page) ? page : 'home';
-  $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === key || (key === 'student' && a.dataset.nav === 'students')));
-  const v = $('#view');
-  v.innerHTML = '<div class="loading"><div class="spin"></div></div>';
-  window.scrollTo(0, 0);
-  try { await PAGES[key](v, arg); } catch (err) { console.error(err); v.innerHTML = `<div class="wrap"><div class="error">${esc(translateError(err.message))}</div></div>`; }
+  if (ROUTING && Date.now() - ROUTE_T0 < 45000) { ROUTE_AGAIN = true; return; } // صمّام أمان: لا ننتظر صفحة عالقة أكثر من ٤٥ ثانية
+  ROUTING = true; ROUTE_T0 = Date.now();
+  try {
+    const [, page = 'home', arg] = (location.hash || '#/home').split('/');
+    const allowed = navItems().map(([k]) => k).concat(['student']);
+    const key = allowed.includes(page) ? page : 'home';
+    $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === key || (key === 'student' && a.dataset.nav === 'students')));
+    const v = $('#view');
+    v.innerHTML = '<div class="loading"><div class="spin"></div></div>';
+    window.scrollTo(0, 0);
+    try { await PAGES[key](v, arg); } catch (err) { console.error(err); if (!ROUTE_AGAIN) v.innerHTML = `<div class="wrap"><div class="error">${esc(translateError(err.message))}</div></div>`; }
+  } finally {
+    ROUTING = false;
+    if (ROUTE_AGAIN) { ROUTE_AGAIN = false; route(); }
+  }
 }
 
 /* =========================================================
@@ -534,11 +554,26 @@ function shortfallLevel(enr, recs, t = today(), kind = 'short') {
     const from = addDays(t, -(days - 1));
     if (enr.started_at && enr.started_at > from) return false;
     const w = mine.filter((r) => r.record_date >= from && r.record_date <= t);
-    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : 4) && w.every((r) => (kind === 'absent' ? r.attendance === 'absent' : r.shortcoming && !r.compensated));
+    return w.length >= min && w.reduce((m, r) => (r.record_date < m ? r.record_date : m), '9999') <= addDays(from, days === 30 ? 7 : days === 14 ? 4 : 2) && w.every((r) => (kind === 'absent' ? r.attendance === 'absent' : r.shortcoming && !r.compensated));
   };
+  // التقصير: إنذار ١٤ يومًا وحدّ الحذف ٣٠. الغياب: إنذار أسبوع وحدّ الحذف أسبوعان.
+  if (kind === 'absent') {
+    if (test(14, weekly ? 4 : 6)) return 'limit';
+    if (test(7, weekly ? 2 : 3)) return 'warn';
+    return null;
+  }
   if (test(30, weekly ? 3 : 10)) return 'limit';
   if (test(14, weekly ? 2 : 4)) return 'warn';
   return null;
+}
+async function archiveStudentFor(sid, why) {
+  const st = studentById(sid);
+  if (!(await confirmBox(`أرشفة ${st.full_name}؟ تخرج من حلقتها، وتبقى بياناتها وسجلاتها في الأرشيف.`, 'أرشفة'))) return false;
+  try {
+    for (const e of S.enrollments.filter((x) => x.student_id === st.id && x.active)) await api.update('enrollments', e.id, { active: false, ended_at: today() });
+    await api.update('students', st.id, { active: false, notes: [st.notes, `أُرشفت: ${why} (${fmtShort(today())})`].filter(Boolean).join('\n') });
+    await loadAll(); toast('أُرشفت', 'ok'); route(); return true;
+  } catch (err) { toast(translateError(err.message), 'bad'); return false; }
 }
 const EVENT_KINDS = { exam: 'اختبار', holiday: 'إجازة', registration: 'تسجيل', party: 'حفل', closing: 'الختام', other: 'أخرى' };
 
@@ -556,9 +591,14 @@ PAGES.home = async (v) => {
   const single = rFrom === rTo;
   const from = rFrom < from0 ? rFrom : from0; const from14 = addDays(t, -13); const from7 = addDays(t, -6);
   const circles = myCircles();
+  // الطلبات المستقلة تنطلق معًا بدل التسلسل (أسرع)
+  const pRecs = getRecords(from, t);
+  const pClosed = api.list('circle_closures', { eq: { closure_date: t } }).catch(() => []);
+  const pEvents = api.list('events', { gte: { event_date: t } }).catch(() => []);
+  const pSard = canEnter() ? sardOverview(circles).catch(() => null) : Promise.resolve(null);
   const enr = activeEnrollments(circles.map((c) => c.id));
   const enrById = Object.fromEntries(enr.map((e) => [e.id, e]));
-  const recs = (await getRecords(from, t)).filter((r) => enrById[r.enrollment_id]);
+  const recs = (await pRecs).filter((r) => enrById[r.enrollment_id]);
   const r14 = recs.filter((r) => r.record_date >= from14);
   const todayRecs = recs.filter((r) => r.record_date === t);
   const rr = recs.filter((r) => r.record_date >= rFrom && r.record_date <= rTo);
@@ -566,7 +606,7 @@ PAGES.home = async (v) => {
   const studentCount = new Set(enr.map((e) => e.student_id)).size;
   const monthPages = recs.filter((r) => r.record_date >= monthStart()).reduce((n, r) => n + memoPages(r), 0);
 
-  const closedToday = new Set((await api.list('circle_closures', { eq: { closure_date: t } }).catch(() => [])).map((x) => x.circle_id));
+  const closedToday = new Set((await pClosed).map((x) => x.circle_id));
   const circleRows = circles.filter((c) => isEntryDay(trackOfCircle(c), t)).map((c) => {
     const ce = enr.filter((e) => e.circle_id === c.id && !leaveOf(e.id, t));
     const done = todayRecs.filter((r) => enrById[r.enrollment_id].circle_id === c.id).length;
@@ -592,16 +632,17 @@ PAGES.home = async (v) => {
   const warnList = enr.filter((e) => levelOf[e.id] === 'warn'); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
   const absLvl = (e) => shortfallLevel(e, recs, t, 'absent');
   const absLimit = enr.filter((e) => absLvl(e) === 'limit'); const absWarn = enr.filter((e) => absLvl(e) === 'warn');
-  const stuLine = (e, tag) => `<a class="line" href="#/student/${e.student_id}"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
-      <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}</a>`;
+  const canArc = isAdmin() || isSup();
+  const stuLine = (e, tag, why) => `<div class="line"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
+      <div class="grow"><a class="t" href="#/student/${e.student_id}">${esc(studentById(e.student_id)?.full_name)}</a><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}${why && canArc ? `<button class="btn sm danger" data-arc="${e.student_id}" data-why="${esc(why)}" type="button">حذفها من المقرأة</button>` : ''}</div>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
   const att = {};
-  recs.filter((r) => r.record_date >= from0 && r.attendance !== 'excused' && !leaveOf(r.enrollment_id, r.record_date)).forEach((r) => { const a = att[r.enrollment_id] ||= { n: 0, ok: 0, abs: 0 }; a.n++; if (came(r)) a.ok++; if (r.attendance === 'absent') a.abs++; });
-  const committed = Object.entries(att).filter(([, a]) => a.n >= 5).map(([id, a]) => ({ e: enrById[id], ...a, rate: a.ok / a.n }))
+  recs.filter((r) => r.record_date >= from7 && r.attendance !== 'excused' && !leaveOf(r.enrollment_id, r.record_date)).forEach((r) => { const a = att[r.enrollment_id] ||= { n: 0, ok: 0, abs: 0 }; a.n++; if (came(r)) a.ok++; if (r.attendance === 'absent') a.abs++; });
+  const committed = Object.entries(att).filter(([, a]) => a.n >= 3).map(([id, a]) => ({ e: enrById[id], ...a, rate: a.ok / a.n }))
     .sort((a, b) => b.rate - a.rate || a.abs - b.abs || b.n - a.n).slice(0, 5);
   // حلقات طالباتها أقل من ٨
   const smallCircles = circles.filter((c) => c.active).map((c) => ({ c, n: enr.filter((e) => e.circle_id === c.id).length })).filter((x) => x.n < 8).sort((a, b) => a.n - b.n);
-  const evs = (await api.list('events', { gte: { event_date: addDays(t, -0) } }).catch(() => [])).sort((a, b) => a.event_date.localeCompare(b.event_date)).slice(0, 3);
+  const evs = (await pEvents).sort((a, b) => a.event_date.localeCompare(b.event_date)).slice(0, 3);
   // شريط المهام اليومية
   let banner = '';
   if (isAdmin() || isSup()) {
@@ -619,12 +660,15 @@ PAGES.home = async (v) => {
     }
   }
   if (canEnter()) {
-    const so = await sardOverview(myCircles());
+    const so = await pSard;
+    if (so) {
     const lim = so.rows.filter((r) => r.streak >= SARD_LIMIT).length;
     if (lim) banner += `<a class="banner warn" href="#/sard" style="background:var(--red-wash);border-color:#eec2bf"><span><b>السرد الأسبوعي:</b> ${lim} ${lim === 1 ? 'طالبة وصلت' : lim === 2 ? 'طالبتان وصلتا' : 'طالبات وصلن'} حدَّ الحذف</span><span class="s">عرض</span></a>`;
     else if (so.missingCircles.length) banner += `<a class="banner warn" href="#/sard"><span><b>السرد الأسبوعي:</b> لم يُسجَّل لـ${so.missingCircles.length} حلقة</span><span class="s">تسجيل</span></a>`;
+    }
   }
   // إحصائيات الفترة: الحفظ والمراجعة، والأعمار، والجنسيات، والمتطوعات
+  let agesNat = '';
   function statsHtml() {
     const memoP = rr.reduce((n, r) => n + memoPages(r), 0); const revP = rr.reduce((n, r) => n + reviewPages(r), 0);
     const f1 = (x) => (Math.round(x * 10) / 10).toLocaleString('en');
@@ -640,7 +684,7 @@ PAGES.home = async (v) => {
     const sup = new Set(scs.map((c) => c.teacher_id).filter(Boolean)); const ins = new Set(scs.map((c) => c.teacher_ref).filter(Boolean));
     const bar = (n, max) => `<i style="display:block;height:6px;border-radius:3px;background:var(--rose);width:${max ? Math.max(4, Math.round((n / max) * 100)) : 0}%"></i>`;
     const bmax = Math.max(1, ...buckets.map(([, f]) => ages.filter(f).length)); const nmax = Math.max(1, ...natRows.map((x) => x[1]));
-    return `<section class="sheet" style="margin-bottom:16px"><h2>إحصائيات ${single ? period : 'الفترة'} <small>${single ? '' : `${fmtShort(rFrom)} – ${fmtShort(rTo)}`}</small></h2>
+    const top = `<section class="sheet" style="margin-bottom:16px"><h2>إحصائيات ${single ? period : 'الفترة'} <small>${single ? '' : `${fmtShort(rFrom)} – ${fmtShort(rTo)}`}</small></h2>
       <div class="strip strip6" style="margin-bottom:14px">
         <div><div class="n num">${scs.filter((c) => c.active).length}</div><div class="l">حلقة</div><div class="s" style="font-size:.78rem;color:var(--ink-3)">${scs.filter((c) => c.active && activeEnrollments([c.id]).length).length} فيها طالبات</div></div>
         <div><div class="n rose num">${f1(memoP)}</div><div class="l">وجهًا حفظًا</div></div>
@@ -649,12 +693,14 @@ PAGES.home = async (v) => {
         <div><div class="n num">${recorded}</div><div class="l">طالبة سُجِّل لها</div></div>
         <div><div class="n num">${sup.size + ins.size}</div><div class="l">متطوعة</div><div class="s" style="font-size:.78rem;color:var(--ink-3)">${sup.size} مشرفة، ${ins.size} معلِّمة</div></div>
       </div>
-      <div class="split"><div><h3 style="margin-bottom:8px">الأعمار ${ages.length ? `<small>المتوسط ${f1(ages.reduce((a, b) => a + b, 0) / ages.length)} سنة</small>` : ''}</h3>
+      </section>`;
+    agesNat = `<section class="sheet" style="margin-top:16px"><div class="split"><div><h3 style="margin-bottom:8px">الأعمار ${ages.length ? `<small>المتوسط ${f1(ages.reduce((a, b) => a + b, 0) / ages.length)} سنة</small>` : ''}</h3>
         ${buckets.map(([l, f]) => { const n = ages.filter(f).length; return `<div style="display:grid;grid-template-columns:90px 1fr 30px;gap:8px;align-items:center;margin-bottom:6px"><span>${l}</span>${bar(n, bmax)}<b class="num">${n}</b></div>`; }).join('')}
         ${noAge ? `<p class="s" style="color:var(--ink-3)">${noAge} بلا عمر مسجَّل</p>` : ''}</div>
         <div><h3 style="margin-bottom:8px">الجنسيات <small>${natRows.length}</small></h3>
         ${natRows.slice(0, 12).map(([l, n]) => `<div style="display:grid;grid-template-columns:110px 1fr 30px;gap:8px;align-items:center;margin-bottom:6px"><span>${esc(l)}</span>${bar(n, nmax)}<b class="num">${n}</b></div>`).join('') || '<div class="empty">لا بيانات</div>'}
         ${natRows.length > 12 ? `<p class="s" style="color:var(--ink-3)">و${natRows.length - 12} جنسيات أخرى</p>` : ''}</div></div></section>`;
+    return top;
   }
 
   v.innerHTML = `<div class="wrap">
@@ -689,7 +735,7 @@ PAGES.home = async (v) => {
         <span class="tag ${st[0]}">${st[1]}</span></a>`).join('') || '<div class="empty">لا توجد حلقات فيها طالبات بعد</div>'}
       ${hiddenDone > 0 ? `<p class="hint-line" style="padding:8px 4px 0">و${hiddenDone} حلقات أخرى، التفاصيل في التقارير</p>` : ''}
     </div></section>
-    <section class="sheet"><h2>إنذار الغياب <small>غائبات في كل أيام الحضور ١٤ يومًا متتالية</small></h2><div class="lines">
+    <section class="sheet"><h2>إنذار الغياب <small>غائبة كل أيام الحضور في آخر أسبوع</small></h2><div class="lines">
       ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
     </div></section>
   </div>
@@ -700,22 +746,24 @@ PAGES.home = async (v) => {
       <span class="tag olive">${fmtPages(n)}</span></a>`).join('') || '<div class="empty">لم يُسجَّل حفظ هذا الأسبوع بعد</div>'}
   </div></section></div>
   <div class="split" style="margin-top:16px">
-  <section class="sheet"><h2>الأكثر التزامًا <small>أعلى حضور في آخر ٣٠ يومًا</small></h2><div class="lines">
+  <section class="sheet"><h2>الأكثر التزامًا هذا الأسبوع <small>أعلى حضور في آخر ٧ أيام</small></h2><div class="lines">
     ${committed.map(({ e, rate, abs: ab }, i) => `<a class="line" href="#/student/${e.student_id}"><span class="rank">${i + 1}</span>
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
       <span class="tag olive">${Math.round(rate * 100)}٪${ab ? `، ${ab} غياب` : '، بلا غياب'}</span></a>`).join('') || '<div class="empty">لا بيانات كافية بعد</div>'}
   </div></section>
   <section class="sheet"><h2>وصلن حدّ الحذف <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
-    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
-    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
+    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'تقصير في بنود البطاقة ٣٠ يومًا متتالية')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
   </div></section></div>
-  <section class="sheet" style="margin-top:16px"><h2>وصلن حدّ الحذف بالغياب <small>غائبات في كل أيام الحضور ٣٠ يومًا متتالية</small></h2><div class="lines">
-    ${absLimit.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
-    ${absLimit.length ? '<p class="hint-line" style="padding:8px 4px 0">قائمة للمراجعة فقط، لا تُؤرشَف أي طالبة تلقائيًّا.</p>' : ''}
+  <section class="sheet" style="margin-top:16px"><h2>وصلن حدّ الحذف بالغياب <small>غائبات في كل أيام الحضور أسبوعين متتاليين</small></h2><div class="lines">
+    ${absLimit.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'غياب أسبوعين متتاليين')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+    ${absLimit.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
   </div></section>
   <section class="sheet" style="margin-top:16px"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
     ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات 🌿</div>'}
-  </div></section></div></div>`;
+  </div></section>
+  ${agesNat}</div>`;
+  $$('[data-arc]', v).forEach((b) => (b.onclick = () => archiveStudentFor(+b.dataset.arc, b.dataset.why)));
   $$('[data-circle]', v).forEach((a) => a.addEventListener('click', () => { ENTRY.circleId = +a.dataset.circle; ENTRY.date = today(); }));
   $$('[data-rm]', v).forEach((b) => (b.onclick = () => { HOMEF.mode = b.dataset.rm; if (HOMEF.mode === 'day' && !HOMEF.from) HOMEF.from = t; if (HOMEF.mode === 'range') { HOMEF.from = HOMEF.from || addDays(t, -6); HOMEF.to = HOMEF.to || t; } route(); }));
   const hd = $('#hDay'); if (hd) hd.onchange = (e) => { if (e.target.value) { HOMEF.from = e.target.value; route(); } };
@@ -1691,6 +1739,43 @@ PAGES.settings = async (v) => {
 const TASK = { date: null, open: null };
 const tracksOn = (date) => S.tracks.filter((t) => isEntryDay(t, date));
 
+/* التزام المشرفات بإدخال البطاقات: آخر ٧ أيام قبل اليوم، في أيام إدخال المسار ولا تُحسب الأيام التي لم تُعقد فيها الحلقة */
+async function commitmentSection() {
+  const end = addDays(taskDay(), -1); const start = addDays(end, -6);
+  const cs = S.circles.filter((c) => c.active && (isAdmin() || inMyTracks(c.track_id)));
+  const enrs = activeEnrollments(cs.map((c) => c.id));
+  if (!enrs.length) return '';
+  const [recs, clos] = await Promise.all([
+    getRecords(start, end, enrs.map((e) => e.id)),
+    api.list('circle_closures', { gte: { closure_date: start }, lte: { closure_date: end }, in: { circle_id: cs.map((c) => c.id) } }).catch(() => []),
+  ]);
+  const enrCircle = Object.fromEntries(enrs.map((e) => [e.id, e.circle_id]));
+  const entered = {}; recs.forEach((r) => { (entered[enrCircle[r.enrollment_id]] ||= new Set()).add(r.record_date); });
+  const closed = new Set(clos.map((x) => `${x.circle_id}|${x.closure_date}`));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const by = {};
+  cs.filter((c) => enrs.some((e) => e.circle_id === c.id)).forEach((c) => {
+    const t = trackOfCircle(c); if (!t) return;
+    const exp = days.filter((d) => isEntryDay(t, d) && !closed.has(`${c.id}|${d}`));
+    if (!exp.length) return;
+    const miss = exp.filter((d) => !entered[c.id]?.has(d));
+    const who = c.teacher_id ? profileName(c.teacher_id) : (instructorName(c) || 'بلا مشرفة');
+    const o = (by[who] ||= { who, exp: 0, miss: [], circles: [] });
+    o.exp += exp.length; o.miss.push(...miss.map((d) => ({ d, c: c.name }))); o.circles.push(c.name);
+  });
+  const all = Object.values(by);
+  const good = all.filter((o) => !o.miss.length).sort((a, b) => a.who.localeCompare(b.who, 'ar'));
+  const bad = all.filter((o) => o.miss.length).sort((a, b) => b.miss.length - a.miss.length);
+  const range = `${fmtShort(start)} – ${fmtShort(end)}`;
+  return `<div class="split" style="margin-bottom:16px">
+    <section class="sheet"><h2>مشرفات ملتزمات بإدخال البطاقات <small>${range}</small></h2><div class="lines">
+      ${good.map((o) => `<div class="line"><div class="grow"><div class="t">${esc(o.who)}</div><div class="s">${esc(o.circles.join('، '))}</div></div><span class="tag olive">${o.exp} من ${o.exp} يوم</span></div>`).join('') || '<div class="empty">لا أحد بعد</div>'}
+    </div></section>
+    <section class="sheet"><h2>غير ملتزمات <small>${range}</small></h2><div class="lines">
+      ${bad.map((o) => `<div class="line"><div class="grow"><div class="t">${esc(o.who)}</div><div class="s">لم تُدخل: ${esc(o.miss.map((m) => `${m.c} ${fmtShort(m.d)}`).join('، '))}</div></div><span class="tag red">${o.exp - o.miss.length} من ${o.exp} يوم</span></div>`).join('') || '<div class="empty">الجميع ملتزمات، الحمد لله 🌿</div>'}
+    </div></section></div>`;
+}
+
 PAGES.tasks = async (v) => {
   const current = taskDay();
   TASK.date = TASK.date || current;
@@ -1698,10 +1783,13 @@ PAGES.tasks = async (v) => {
   const myTracks = (isAdmin() ? tracksOn(date) : tracksOn(date).filter((t) => inMyTracks(t.id)));
   const circles = S.circles.filter((c) => c.active && myTracks.some((t) => t.id === c.track_id));
   const cids = circles.map((c) => c.id);
-  const tasks = cids.length ? await api.list('daily_tasks', { eq: { task_date: date }, in: { circle_id: cids } }) : [];
+  const [tasks, clos, commit] = await Promise.all([
+    cids.length ? api.list('daily_tasks', { eq: { task_date: date }, in: { circle_id: cids } }) : [],
+    cids.length ? api.list('circle_closures', { eq: { closure_date: date }, in: { circle_id: cids } }).catch(() => []) : [],
+    commitmentSection().catch(() => ''),
+  ]);
   const byCircle = Object.fromEntries(tasks.map((x) => [x.circle_id, x]));
   // حلقات سُجّل أنها لم تُعقد (اعتذار المعلمة / إجازة): تُعدّ منتهية المهمة ولا تظهر «لم تتم»
-  const clos = cids.length ? await api.list('circle_closures', { eq: { closure_date: date }, in: { circle_id: cids } }).catch(() => []) : [];
   const closedBy = Object.fromEntries(clos.map((x) => [x.circle_id, x]));
   const isDone = (cid) => !!(byCircle[cid] || closedBy[cid]);
   const open = taskOpen(date);
@@ -1726,6 +1814,7 @@ PAGES.tasks = async (v) => {
       <div><div class="n num" style="font-size:1.15rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${deadlineLine}</div></div>
     </div>
     <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
+    ${commit}
     ${!circles.length ? `<div class="sheet empty">لا مهام لـ${mine.length > 1 ? 'مساراتكِ' : 'مسار ' + esc(tname)} في هذا اليوم (${mine.map((t) => `${esc(t.name)}: ${t.entry_mode === 'weekly' ? `حضور ${daysText(t.days)} + بطاقة السرد يوم ${DAYS[t.sard_day ?? 3]}` : daysText(t.days)}`).join('، ')}).</div>` : `
     <div id="tList">${circles.map((c) => {
       const x = byCircle[c.id];
@@ -1784,6 +1873,7 @@ PAGES.tasks = async (v) => {
     <div><div class="n num" style="font-size:1.1rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${open ? 'حتى إغلاق المهام (٧ص مكة)' : deadlineLine}</div></div>
   </div>
   <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
+  ${commit}
   ${rows.length ? `<section class="sheet"><div class="lines">${rows.map((r) => {
     const st = status(r);
     return `<details class="task-row"><summary class="line"><div class="grow"><div class="t">مسار ${esc(r.t.name)}</div>
