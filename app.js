@@ -120,12 +120,14 @@ const initial = (n) => String(n || '؟').trim().charAt(0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const byName = (a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name), 'ar', { numeric: true });
 
+// دعاء شكر بعد الحفظ: للمشرفات «مشرفتي الجميلة»، ولمسؤولات المسارات «حُلوتي»
+const thanks = () => (isSup() ? '\nجزاك الله خيرًا حُلوتي' : isAdmin() ? '' : '\nجزاك الله خيرًا مشرفتي الجميلة');
 function toast(msg, type = '') {
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.textContent = msg;
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), msg.includes('جزاك') ? 5000 : 3200);
 }
 
 function modal(html, onMount) {
@@ -899,7 +901,7 @@ PAGES.entry = async (v) => {
           const sr = rows.map((r) => ({ enrollment_id: r.enrollment_id, sard_date: ENTRY.date, done: r.attendance === 'present' || r.attendance === 'late', status: (r.attendance === 'present' || r.attendance === 'late') ? 'sard' : r.attendance === 'excused' ? 'excused' : 'not', note: 'من بطاقة الأسبوع', recorded_by: S.me.id, updated_at: new Date().toISOString() }));
           if (sr.length) await api.upsert('weekly_sard', sr, 'enrollment_id,sard_date');
         }
-        toast(`حُفظ تعديل ${rows.length} طالبة 🌸`, 'ok'); route();
+        toast(`حُفظ تعديل ${rows.length} طالبة 🌸${thanks()}`, 'ok'); route();
       } catch (err) { toast(translateError(err.message), 'bad'); btn.disabled = false; }
     };
   }
@@ -922,7 +924,7 @@ PAGES.entry = async (v) => {
         memo_pages: null, review_pages: null, card: null, shortcoming: false, shortcoming_items: null }));
       if (!list.length) { toast('حدِّدي حالة طالبة واحدة على الأقل', 'bad'); return; }
       const btn = $('#saveAtt'); btn.disabled = true;
-      try { await api.upsert('daily_records', list, 'enrollment_id,record_date'); toast(`حُفظ حضور ${list.length} طالبة 🌸`, 'ok'); route(); }
+      try { await api.upsert('daily_records', list, 'enrollment_id,record_date'); toast(`حُفظ حضور ${list.length} طالبة 🌸${thanks()}`, 'ok'); route(); }
       catch (err) { toast(translateError(err.message), 'bad'); btn.disabled = false; }
     };
   }
@@ -1109,7 +1111,7 @@ PAGES.entry = async (v) => {
         }
         const short = list.filter((r) => r.shortcoming).length;
         ENTRY.text = '';
-        toast(`حُفظ إدخال ${list.length} طالبة${short ? `، منهن ${short} مقصِّرة` : ''} 🌸`, 'ok'); route();
+        toast(`حُفظ إدخال ${list.length} طالبة${short ? `، منهن ${short} مقصِّرة` : ''} 🌸${thanks()}`, 'ok'); route();
       } catch (err) { toast(translateError(err.message), 'bad'); btn.disabled = false; btn.textContent = 'حفظ الإدخال'; }
     };
   }
@@ -1814,7 +1816,6 @@ PAGES.tasks = async (v) => {
       <div><div class="n num" style="font-size:1.15rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${deadlineLine}</div></div>
     </div>
     <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
-    ${commit}
     ${!circles.length ? `<div class="sheet empty">لا مهام لـ${mine.length > 1 ? 'مساراتكِ' : 'مسار ' + esc(tname)} في هذا اليوم (${mine.map((t) => `${esc(t.name)}: ${t.entry_mode === 'weekly' ? `حضور ${daysText(t.days)} + بطاقة السرد يوم ${DAYS[t.sard_day ?? 3]}` : daysText(t.days)}`).join('، ')}).</div>` : `
     <div id="tList">${circles.map((c) => {
       const x = byCircle[c.id];
@@ -1828,7 +1829,8 @@ PAGES.tasks = async (v) => {
         </div>
         <p class="hint-line">${hint}</p></article>`;
     }).join('')}</div>
-    ${editable ? '<div class="save-dock"><button class="btn" id="saveTasks">حفظ المهام</button></div>' : '<div class="sheet empty" style="margin-top:12px">انتهى وقت هذه المهام، ولا يمكن تعديلها.</div>'}`}</div>`;
+    ${editable ? '<div class="save-dock"><button class="btn" id="saveTasks">حفظ المهام</button></div>' : '<div class="sheet empty" style="margin-top:12px">انتهى وقت هذه المهام، ولا يمكن تعديلها.</div>'}`}
+    <div style="margin-top:16px">${commit}</div></div>`;
     $('#tDate').onchange = (e) => { if (e.target.value) { TASK.date = e.target.value; route(); } };
     const sv = $('#saveTasks');
     if (sv) sv.onclick = async () => {
@@ -1844,7 +1846,7 @@ PAGES.tasks = async (v) => {
       if (bad.length) { toast(`${bad[0]}: اكتبي الأعداد الثلاثة (صفر إن لم يوجد)`, 'bad'); return; }
       if (!rows.length) { toast('اكتبي أعداد حلقة واحدة على الأقل', 'bad'); return; }
       sv.disabled = true;
-      try { await api.upsert('daily_tasks', rows, 'circle_id,task_date'); toast(`حُفظت مهام ${rows.length} حلقة 🌿`, 'ok'); route(); }
+      try { await api.upsert('daily_tasks', rows, 'circle_id,task_date'); toast(`حُفظت مهام ${rows.length} حلقة 🌿${thanks()}`, 'ok'); route(); }
       catch (err) { toast(translateError(err.message), 'bad'); sv.disabled = false; }
     };
     return;
@@ -1873,7 +1875,6 @@ PAGES.tasks = async (v) => {
     <div><div class="n num" style="font-size:1.1rem;padding-top:8px">${open ? left : '—'}</div><div class="l">${open ? 'حتى إغلاق المهام (٧ص مكة)' : deadlineLine}</div></div>
   </div>
   <div class="toolbar"><label class="field">اليوم<input class="input" type="date" id="tDate" value="${date}" max="${current}"></label></div>
-  ${commit}
   ${rows.length ? `<section class="sheet"><div class="lines">${rows.map((r) => {
     const st = status(r);
     return `<details class="task-row"><summary class="line"><div class="grow"><div class="t">مسار ${esc(r.t.name)}</div>
@@ -1883,7 +1884,8 @@ PAGES.tasks = async (v) => {
       <div class="table-wrap" style="margin:4px 0 12px"><table><thead><tr><th>الحلقة</th><th>الحاضرات</th><th>الغائبات</th><th>المعتذرات</th><th>الحالة</th></tr></thead><tbody>
       ${r.cs.map((c) => { const x = byCircle[c.id]; const f = figures(c.id); return `<tr><td>${esc(c.name)}</td><td class="num">${f ? f.present_count : '—'}</td><td class="num">${f ? f.absent_count : '—'}</td><td class="num">${f ? f.excused_count : '—'}</td><td>${x ? '<span class="tag olive">تمَّت</span>' : closedBy[c.id] ? `<span class="tag blue">لم تُعقد · ${CLOSURE[closedBy[c.id].reason] || ''}</span>` : f ? '<span class="tag amber">إدخال المشرفة، لم تُحفظ المهمة</span>' : '<span class="tag red">لم تتم</span>'}</td></tr>`; }).join('')}
       </tbody></table></div></details>`;
-  }).join('')}</div></section>` : '<div class="sheet empty">لا مسارات لها حلقات في هذا اليوم.</div>'}</div>`;
+  }).join('')}</div></section>` : '<div class="sheet empty">لا مسارات لها حلقات في هذا اليوم.</div>'}
+  <div style="margin-top:16px">${commit}</div></div>`;
   $('#tDate').onchange = (e) => { if (e.target.value) { TASK.date = e.target.value; route(); } };
 };
 
