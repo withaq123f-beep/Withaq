@@ -595,7 +595,6 @@ PAGES.home = async (v) => {
   const circles = myCircles();
   // الطلبات المستقلة تنطلق معًا بدل التسلسل (أسرع)
   const pRecs = getRecords(from, t);
-  const pClosed = api.list('circle_closures', { eq: { closure_date: t } }).catch(() => []);
   const pEvents = api.list('events', { gte: { event_date: t } }).catch(() => []);
   const pSard = canEnter() ? sardOverview(circles).catch(() => null) : Promise.resolve(null);
   const enr = activeEnrollments(circles.map((c) => c.id));
@@ -608,16 +607,6 @@ PAGES.home = async (v) => {
   const studentCount = new Set(enr.map((e) => e.student_id)).size;
   const monthPages = recs.filter((r) => r.record_date >= monthStart()).reduce((n, r) => n + memoPages(r), 0);
 
-  const closedToday = new Set((await pClosed).map((x) => x.circle_id));
-  const circleRows = circles.filter((c) => isEntryDay(trackOfCircle(c), t)).map((c) => {
-    const ce = enr.filter((e) => e.circle_id === c.id && !leaveOf(e.id, t));
-    const done = todayRecs.filter((r) => enrById[r.enrollment_id].circle_id === c.id).length;
-    const cr = r14.filter((r) => enrById[r.enrollment_id].circle_id === c.id);
-    const rate = pct(cr.filter(came).length, cr.length);
-    const st = !ce.length ? ['gray', 'لا طالبات'] : closedToday.has(c.id) ? ['blue', 'لم تُعقد'] : done >= ce.length ? ['olive', 'اكتمل اليوم'] : done ? ['amber', `${done} من ${ce.length}`] : ['red', 'لم يُدخل'];
-    return { c, ce, done, rate, st };
-  }).filter((x) => x.ce.length).sort((a, b) => ((a.done >= a.ce.length) || closedToday.has(a.c.id)) - ((b.done >= b.ce.length) || closedToday.has(b.c.id)) || a.rate - b.rate);
-  const shownRows = circleRows.slice(0, 10); const hiddenDone = circleRows.length - shownRows.length;
 
 
   const memo = {};
@@ -729,44 +718,38 @@ PAGES.home = async (v) => {
     <div><div class="n num" style="color:var(--amber)">${rr.filter((r) => r.shortcoming).length}</div><div class="l">قصَّرن ${single ? period : 'في الفترة'}</div></div>
   </div>
   ${statsHtml()}
-  <div class="split">
-    <section class="sheet"><h2>إدخال اليوم <small>الحضور في أسبوعين</small></h2><div class="lines">
-      ${shownRows.map(({ c, rate, st }) => `<a class="line" href="${canEnter() ? '#/entry' : '#/reports'}" data-circle="${c.id}">
-        <div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.teacher_id ? profileName(c.teacher_id) : 'بلا مشرفة')}${instructorName(c) ? `، المعلِّمة: ${esc(instructorName(c))}` : ''}</div></div>
-        <div class="meter ${rate < 60 ? 'bad' : rate < 80 ? 'warn' : ''}" title="${rate}%"><i style="width:${rate}%"></i></div>
-        <span class="tag ${st[0]}">${st[1]}</span></a>`).join('') || '<div class="empty">لا توجد حلقات فيها طالبات بعد</div>'}
-      ${hiddenDone > 0 ? `<p class="hint-line" style="padding:8px 4px 0">و${hiddenDone} حلقات أخرى، التفاصيل في التقارير</p>` : ''}
-    </div></section>
-    <section class="sheet"><h2>إنذار الغياب <small>غائبة كل أيام الحضور في آخر أسبوع</small></h2><div class="lines">
-      ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
-    </div></section>
-  </div>
   <div class="split" style="margin-top:16px">
   <section class="sheet"><h2>الأكثر حفظًا هذا الأسبوع</h2><div class="lines">
     ${top.map(([sid, n], i) => `<a class="line" href="#/student/${sid}"><span class="rank">${i + 1}</span>
       <div class="grow"><div class="t">${esc(studentById(+sid)?.full_name)}</div><div class="s">${esc(studentCircles(+sid).map((c) => c.name).join('، '))}</div></div>
       <span class="tag olive">${fmtPages(n)}</span></a>`).join('') || '<div class="empty">لم يُسجَّل حفظ هذا الأسبوع بعد</div>'}
-  </div></section></div>
-  <div class="split" style="margin-top:16px">
+  </div></section>
   <section class="sheet"><h2>الأكثر التزامًا هذا الأسبوع <small>أعلى حضور في آخر ٧ أيام</small></h2><div class="lines">
     ${committed.map(({ e, rate, abs: ab }, i) => `<a class="line" href="#/student/${e.student_id}"><span class="rank">${i + 1}</span>
       <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
       <span class="tag olive">${Math.round(rate * 100)}٪${ab ? `، ${ab} غياب` : '، بلا غياب'}</span></a>`).join('') || '<div class="empty">لا بيانات كافية بعد</div>'}
   </div></section>
-  <section class="sheet"><h2>وصلن حدّ الحذف <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
-    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'تقصير في بنود البطاقة ٣٠ يومًا متتالية')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
-    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
-  </div></section></div>
-  <section class="sheet" style="margin-top:16px"><h2>وصلن حدّ الحذف بالغياب <small>غائبات في كل أيام الحضور أسبوعين متتاليين</small></h2><div class="lines">
+  </div>
+  <div class="split" style="margin-top:16px">
+    <section class="sheet"><h2>إنذار الغياب <small>غائبة كل أيام الحضور في آخر أسبوع</small></h2><div class="lines">
+      ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
+    </div></section>
+  <section class="sheet"><h2>وصلن حدّ الحذف بالغياب <small>غائبات في كل أيام الحضور أسبوعين متتاليين</small></h2><div class="lines">
     ${absLimit.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'غياب أسبوعين متتاليين')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
     ${absLimit.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
   </div></section>
-  <section class="sheet" style="margin-top:16px"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
+  </div>
+  <div class="split" style="margin-top:16px">
+  <section class="sheet"><h2>إنذار التقصير <small>بنود ناقصة في البطاقة ١٤ يومًا متتالية</small></h2><div class="lines">
     ${warnList.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>')).join('') || '<div class="empty">لا إنذارات 🌿</div>'}
   </div></section>
+  <section class="sheet"><h2>وصلن حدّ الحذف <small>تقصير في بنود البطاقة ٣٠ يومًا متتالية</small></h2><div class="lines">
+    ${limitList.map((e) => stuLine(e, '<span class="tag red">حدّ الحذف</span>', 'تقصير في بنود البطاقة ٣٠ يومًا متتالية')).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+    ${limitList.length ? '<p class="hint-line" style="padding:8px 4px 0">الأرشفة (الحذف من المقرأة) تتم بضغطة الزر بعد مراجعتكِ، ولا تحدث تلقائيًّا.</p>' : ''}
+  </div></section>
+  </div>
   ${agesNat}</div>`;
   $$('[data-arc]', v).forEach((b) => (b.onclick = () => archiveStudentFor(+b.dataset.arc, b.dataset.why)));
-  $$('[data-circle]', v).forEach((a) => a.addEventListener('click', () => { ENTRY.circleId = +a.dataset.circle; ENTRY.date = today(); }));
   $$('[data-rm]', v).forEach((b) => (b.onclick = () => { HOMEF.mode = b.dataset.rm; if (HOMEF.mode === 'day' && !HOMEF.from) HOMEF.from = t; if (HOMEF.mode === 'range') { HOMEF.from = HOMEF.from || addDays(t, -6); HOMEF.to = HOMEF.to || t; } route(); }));
   const hd = $('#hDay'); if (hd) hd.onchange = (e) => { if (e.target.value) { HOMEF.from = e.target.value; route(); } };
   const hf = $('#hFrom'); if (hf) hf.onchange = (e) => { if (e.target.value) { HOMEF.from = e.target.value; route(); } };
