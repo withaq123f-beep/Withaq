@@ -678,3 +678,12 @@ drop policy if exists events_select on public.events;
 create policy events_select on public.events for select using (public.is_member());
 drop policy if exists events_write on public.events;
 create policy events_write on public.events for all using (public.is_admin()) with check (public.is_admin());
+
+-- ===== ديسمبر ٢٠٢٦: النائبة، الإنذارات، الجواهر، مجمل المسارات، وتسريع سياسات القراءة =====
+-- (طُبّقت عبر migrations: daily_records_rls_speed, split_all_policies_speed, deputy_warnings_jewels_commitment)
+-- • دور deputy (النائبة): my_role() يعيد 'admin' لها، و real_role() الدور الفعلي، و is_leader() للقائدة فقط.
+--   النائبة لا تُضيف طالبات ولا تدير الحسابات والأدوار.
+-- • warnings_sent(enrollment_id, kind absent|short, warned_on, warned_by): زر «تم إنذارها».
+-- • track_jewels(track_id, awarded_on): جواهر المسابقات، للقائدة والمسؤولات فقط.
+-- • track_commitment(p_from, p_to): مجمل حضور المسارات واكتمال البطاقات، للقائدة والمسؤولات.
+-- • سياسات الكتابة صارت منفصلة (insert/update/delete) بدل ALL، فلا تُقيَّم عند القراءة.
