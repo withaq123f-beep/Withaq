@@ -637,11 +637,11 @@ PAGES.home = async (v) => {
   const scope = isAdmin() ? 'كل حلقات المقرأة' : isSup() ? trackNames(myTrackIds()) : circles.map((c) => c.name).join('، ') || ('لم تُسنَد إليكِ حلقة بعد.' + unlinkedHint());
   const juz = monthPages / 20;
   const shortToday = todayRecs.filter((r) => r.shortcoming).length;
-  const levelOf = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t); if (l) levelOf[e.id] = l; });
-  const warnList = enr.filter((e) => levelOf[e.id] === 'warn').filter(notWarned('short')); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
   // من أُنذرت (زر «تم إنذارها») تختفي من القوائم: الغياب أسبوعًا، والتقصير أسبوعين
   const warnedSet = new Set((await pWarn).filter((w) => w.warned_on >= addDays(t, w.kind === 'absent' ? -6 : -13)).map((w) => `${w.enrollment_id}|${w.kind}`));
   const notWarned = (kind) => (e) => !warnedSet.has(`${e.id}|${kind}`);
+  const levelOf = {}; enr.forEach((e) => { const l = shortfallLevel(e, recs, t); if (l) levelOf[e.id] = l; });
+  const warnList = enr.filter((e) => levelOf[e.id] === 'warn').filter(notWarned('short')); const limitList = enr.filter((e) => levelOf[e.id] === 'limit');
   const absLvl = (e) => shortfallLevel(e, recs, t, 'absent');
   const absLimit = enr.filter((e) => absLvl(e) === 'limit'); const absWarn = enr.filter((e) => absLvl(e) === 'warn').filter(notWarned('absent'));
   const canArc = canEditStudents();
