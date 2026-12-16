@@ -451,3 +451,8 @@ textarea.cards-box { min-height: 220px; font-size: .92rem; line-height: 1.8; }
 .dots { display: inline-flex; gap: 4px; }
 .dots i { width: 10px; height: 10px; border-radius: 50%; background: #e7e2e4; }
 .dots i.on { background: #d98ba4; }
+
+/* ---- الأكثر التزامًا: عدّاد ---- */
+.committed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 2px; }
+.committed .big { font-size: 2.2rem; font-weight: 700; color: #1f6b3f; line-height: 1; }
+.committed .lbl { color: var(--ink-2); flex: 1; min-width: 6em; }
