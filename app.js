@@ -614,6 +614,7 @@ PAGES.home = async (v) => {
   const pWarn = api.list('warnings_sent', { gte: { warned_on: addDays(t, -13) } }).catch(() => []);
   const pTrack = lead ? api.rpc('track_commitment', { p_from: addDays(t, -6), p_to: t }).catch(() => []) : Promise.resolve([]);
   const pJewel = lead ? api.list('track_jewels', {}).catch(() => []) : Promise.resolve([]);
+  const pCommitted = api.rpc('committed_students', { p_from: from0, p_to: t }).catch(() => []);
   const pSard = canEnter() ? sardOverview(circles).catch(() => null) : Promise.resolve(null);
   const enr = activeEnrollments(circles.map((c) => c.id));
   const enrById = Object.fromEntries(enr.map((e) => [e.id, e]));
@@ -649,10 +650,7 @@ PAGES.home = async (v) => {
   const stuLine = (e, tag, why, wk) => `<div class="line"><span class="initial rose">${esc(initial(studentById(e.student_id)?.full_name))}</span>
       <div class="grow"><a class="t" href="#/student/${e.student_id}">${esc(studentById(e.student_id)?.full_name)}</a><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}${wk && canWarn ? `<button class="btn sm" data-warned="${e.id}" data-wk="${wk}" type="button">تم إنذارها</button>` : ''}${why && canArc ? `<button class="btn sm danger" data-arc="${e.student_id}" data-why="${esc(why)}" type="button">حذفها من المقرأة</button>` : ''}</div>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
-  const att = {};
-  recs.filter((r) => r.record_date >= from0 && r.attendance !== 'excused' && !leaveOf(r.enrollment_id, r.record_date)).forEach((r) => { const a = att[r.enrollment_id] ||= { n: 0, ok: 0, abs: 0 }; a.n++; if (came(r)) a.ok++; if (r.attendance === 'absent') a.abs++; });
-  const committed = Object.entries(att).filter(([, a]) => a.n >= 5).map(([id, a]) => ({ e: enrById[id], ...a, rate: a.ok / a.n }))
-    .sort((a, b) => b.rate - a.rate || a.abs - b.abs || b.n - a.n).slice(0, 5);
+  const committedList = await pCommitted;
   // حلقات طالباتها أقل من ٨
   const trackRows = await pTrack; const jewels = await pJewel;
   const jBy = {}; jewels.forEach((j) => { const o = (jBy[j.track_id] ||= { n: 0, last: null, lastId: 0, recent: false }); o.n++; if (j.id > o.lastId) { o.lastId = j.id; o.last = j.awarded_on; } if (j.awarded_on >= addDays(t, -6)) o.recent = true; });
@@ -764,11 +762,9 @@ PAGES.home = async (v) => {
       <div class="grow"><div class="t">${esc(studentById(+sid)?.full_name)}</div><div class="s">${esc(studentCircles(+sid).map((c) => c.name).join('، '))}</div></div>
       <span class="tag olive">${fmtPages(n)}</span></a>`).join('') || '<div class="empty">لم يُسجَّل حفظ هذا الأسبوع بعد</div>'}
   </div></section>
-  <section class="sheet"><h2>الأكثر التزامًا هذا الشهر <small>أعلى حضور في آخر ٣٠ يومًا</small></h2><div class="lines">
-    ${committed.map(({ e, rate, abs: ab }, i) => `<a class="line" href="#/student/${e.student_id}"><span class="rank">${i + 1}</span>
-      <div class="grow"><div class="t">${esc(studentById(e.student_id)?.full_name)}</div><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>
-      <span class="tag olive">${Math.round(rate * 100)}٪${ab ? `، ${ab} غياب` : '، بلا غياب'}</span></a>`).join('') || '<div class="empty">لا بيانات كافية بعد</div>'}
-  </div></section>
+  <section class="sheet"><h2>الأكثر التزامًا هذا الشهر <small>بلا غياب ولا اعتذار ولا تقصير في البطاقة، آخر ٣٠ يومًا</small></h2>
+    <div class="committed"><div class="big num">${committedList.length.toLocaleString('en')}</div><div class="lbl">طالبة ملتزمة</div>
+      ${committedList.length ? '<button class="btn sm" id="showCommitted" type="button">عرض الأسماء كاملة</button>' : ''}</div></section>
   </div>
   <div class="split" style="margin-top:16px">
     <section class="sheet"><h2>إنذار الغياب <small>غائبة كل أيام الحضور في آخر أسبوع</small></h2><div class="lines">
@@ -790,6 +786,13 @@ PAGES.home = async (v) => {
   </div>
   ${needHtml}
   ${agesNat}</div>`;
+  const showC = $('#showCommitted');
+  if (showC) showC.onclick = () => modal(`<h2>الأكثر التزامًا هذا الشهر (${committedList.length})</h2>
+    <p class="hint-line">بلا غياب ولا اعتذار ولا تقصير في بنود البطاقة خلال آخر ٣٠ يومًا</p>
+    <input class="input" id="cFilter" placeholder="ابحثي باسم الطالبة أو الحلقة" style="margin:8px 0">
+    <div class="lines" id="cList" style="max-height:60vh;overflow:auto">${committedList.map((x) => `<a class="line" href="#/student/${x.student_id}" data-q="${esc(x.full_name + ' ' + x.circle_name)}"><div class="grow"><div class="t">${esc(x.full_name)}</div><div class="s">${esc(x.circle_name)}</div></div><span class="tag olive">${x.days} يوم</span></a>`).join('')}</div>`, (m) => {
+    $('#cFilter', m).oninput = (ev) => { const q = ev.target.value.trim(); $$('#cList [data-q]', m).forEach((a) => { a.style.display = !q || a.dataset.q.includes(q) ? '' : 'none'; }); };
+  });
   $$('[data-warned]', v).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     try { await api.insert('warnings_sent', { enrollment_id: +b.dataset.warned, kind: b.dataset.wk, warned_by: S.me.id }); toast(`سُجّل أنها أُنذرت 🌿${thanks()}`, 'ok'); route(); }
