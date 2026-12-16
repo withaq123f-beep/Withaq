@@ -610,7 +610,7 @@ PAGES.home = async (v) => {
   // الطلبات المستقلة تنطلق معًا بدل التسلسل (أسرع)
   const pRecs = getRecords(from, t);
   const pEvents = api.list('events', { gte: { event_date: t } }).catch(() => []);
-  const lead = isAdmin() || isSup();
+  const lead = isAdmin() || isSup() || role() === 'teacher'; // بطارية المسارات لكل الكادر
   const pWarn = api.list('warnings_sent', { gte: { warned_on: addDays(t, -13) } }).catch(() => []);
   const pTrack = lead ? api.rpc('track_commitment', { p_from: addDays(t, -6), p_to: t }).catch(() => []) : Promise.resolve([]);
   const pJewel = lead ? api.list('track_jewels', {}).catch(() => []) : Promise.resolve([]);
