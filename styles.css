@@ -428,3 +428,26 @@ textarea.cards-box { min-height: 220px; font-size: .92rem; line-height: 1.8; }
 .warn-line { color: var(--red); font-weight: 600; }
 .card-review.warned { outline: 2px solid var(--red); outline-offset: -2px; }
 .warn-line[hidden] { display: none; }
+
+/* ---- التزام المسارات (بطارية) والجواهر ---- */
+.tbat { display: grid; gap: 12px; }
+.tb { display: grid; grid-template-columns: minmax(110px, 1.1fr) 2fr auto; gap: 10px 14px; align-items: center; }
+.tb-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.tb-name .gem { font-size: .82rem; color: var(--ink-2); }
+.tb-name .well { flex-basis: 100%; color: #1f6b3f; font-size: .78rem; }
+.bat { position: relative; height: 24px; border-radius: 8px; background: #eef3ee; border: 2px solid #c9d8cc; overflow: hidden; }
+.bat::after { content: ''; position: absolute; inset-inline-end: -6px; top: 6px; width: 4px; height: 8px; border-radius: 2px; background: #c9d8cc; }
+.bat i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 6px; transition: width .4s var(--ease, ease); }
+.bat span { position: absolute; inset: 0; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: #123d24; mix-blend-mode: normal; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.tb-act { display: flex; gap: 6px; }
+.gem-btn { background: #eef6ff; color: #2a5b8f; border: 1px solid #bcd4ee; }
+@media (max-width: 560px) { .tb { grid-template-columns: 1fr auto; } .tb-name { grid-column: 1 / -1; } }
+
+/* ---- حلقات تحتاج طالبات ---- */
+.need { display: grid; gap: 10px; }
+.need-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; }
+.need-row .nm { font-weight: 600; }
+.need-row .cnt { font-size: .85rem; color: var(--ink-2); min-width: 3.2em; text-align: end; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: #e7e2e4; }
+.dots i.on { background: #d98ba4; }
