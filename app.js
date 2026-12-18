@@ -2053,7 +2053,7 @@ PAGES.events = async (v) => {
   const t = today(); const adm = isAdmin();
   const up = all.filter((x) => (x.end_date || x.event_date) >= t); const past = all.filter((x) => (x.end_date || x.event_date) < t).reverse();
   const row = (x) => `<div class="line"><div class="grow"><div class="t">${esc(x.title)}</div><div class="s">${fmtDate(x.event_date)}${x.end_date ? ` ← ${fmtDate(x.end_date)}` : ''}${x.note ? `، ${esc(x.note)}` : ''}</div></div>
-    <span class="tag ${x.kind === 'closing' ? 'rose' : x.kind === 'exam' ? 'amber' : x.kind === 'holiday' ? 'blue' : 'olive'}">${EVENT_KINDS[x.kind]}</span>${adm ? `<button class="btn sm danger" data-del="${x.id}" type="button">حذف</button>` : ''}</div>`;
+    <span class="tag ${x.kind === 'closing' ? 'rose' : x.kind === 'exam' ? 'amber' : x.kind === 'holiday' ? 'blue' : 'olive'}">${EVENT_KINDS[x.kind]}</span>${adm ? `<button class="btn sm ghost" data-edit="${x.id}" type="button">تعديل</button><button class="btn sm danger" data-del="${x.id}" type="button">حذف</button>` : ''}</div>`;
   v.innerHTML = `<div class="wrap">${cartouche('مناسبات المقرأة', 'الاختبارات والإجازات والتسجيل والحفلات والختام')}
   ${adm ? `<section class="sheet"><h2>إضافة مناسبة</h2><div class="entry-head">
     <label class="field">النوع<select class="input" id="evKind">${Object.entries(EVENT_KINDS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
@@ -2073,6 +2073,25 @@ PAGES.events = async (v) => {
     try { await api.insert('events', { kind: $('#evKind').value, title, event_date: d, end_date: e2, note: $('#evNote').value.trim() || null, created_by: S.me.id }); toast('أُضيفت المناسبة 🌿', 'ok'); route(); }
     catch (err) { toast(translateError(err.message), 'bad'); add.disabled = false; }
   };
+  $$('[data-edit]', v).forEach((b) => (b.onclick = () => {
+    const x = all.find((e) => e.id === +b.dataset.edit); if (!x) return;
+    modal(`<h2>تعديل المناسبة</h2><form id="evForm" class="form-grid">
+      <label class="field">النوع<select class="input" name="kind">${Object.entries(EVENT_KINDS).map(([k, l]) => `<option value="${k}"${x.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field">العنوان<input class="input" name="title" value="${esc(x.title)}" required></label>
+      <label class="field">التاريخ<input class="input" type="date" name="event_date" value="${x.event_date}" required></label>
+      <label class="field">إلى (اختياري)<input class="input" type="date" name="end_date" value="${x.end_date || ''}"></label>
+      <label class="field full">ملاحظة<input class="input" name="note" value="${esc(x.note || '')}"></label>
+      <div class="actions full"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" data-close>إلغاء</button></div></form>`, (m, close) => {
+      $('#evForm', m).onsubmit = async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target); const d = fd.get('event_date'); let e2 = fd.get('end_date') || null;
+        if (e2 && e2 < d) e2 = d;
+        const btn = ev.target.querySelector('[type=submit]'); btn.disabled = true;
+        try { await api.update('events', x.id, { kind: fd.get('kind'), title: String(fd.get('title')).trim(), event_date: d, end_date: e2, note: String(fd.get('note') || '').trim() || null }); close(); toast('حُفظ التعديل 🌿', 'ok'); route(); }
+        catch (err) { toast(translateError(err.message), 'bad'); btn.disabled = false; }
+      };
+    });
+  }));
   $$('[data-del]', v).forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('حذف هذه المناسبة؟', 'حذف'))) return;
     try { await api.remove('events', +b.dataset.del); toast('حُذفت', 'ok'); route(); } catch (err) { toast(translateError(err.message), 'bad'); }
