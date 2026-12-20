@@ -615,6 +615,7 @@ PAGES.home = async (v) => {
   const pTrack = lead ? api.rpc('track_commitment', { p_from: addDays(t, -6), p_to: t }).catch(() => []) : Promise.resolve([]);
   const pJewel = lead ? api.list('track_jewels', {}).catch(() => []) : Promise.resolve([]);
   const pCommitted = api.rpc('committed_students', { p_from: from0, p_to: t }).catch(() => []);
+  const pCirc = api.rpc('committed_circles', { p_from: addDays(t, -7), p_to: addDays(t, -1) }).catch(() => []);
   const pSard = canEnter() ? sardOverview(circles).catch(() => null) : Promise.resolve(null);
   const enr = activeEnrollments(circles.map((c) => c.id));
   const enrById = Object.fromEntries(enr.map((e) => [e.id, e]));
@@ -651,6 +652,7 @@ PAGES.home = async (v) => {
       <div class="grow"><a class="t" href="#/student/${e.student_id}">${esc(studentById(e.student_id)?.full_name)}</a><div class="s">${esc(circleById(e.circle_id)?.name)}</div></div>${tag}${wk && canWarn ? `<button class="btn sm" data-warned="${e.id}" data-wk="${wk}" type="button">تم إنذارها</button>` : ''}${why && canArc ? `<button class="btn sm danger" data-arc="${e.student_id}" data-why="${esc(why)}" type="button">حذفها من المقرأة</button>` : ''}</div>`;
   // الأكثر التزامًا: أعلى نسبة حضور في آخر ٣٠ يومًا
   const committedList = await pCommitted;
+  const circList = await pCirc;
   // حلقات طالباتها أقل من ٨
   const trackRows = await pTrack; const jewels = await pJewel;
   const jBy = {}; jewels.forEach((j) => { const o = (jBy[j.track_id] ||= { n: 0, last: null, lastId: 0, recent: false }); o.n++; if (j.id > o.lastId) { o.lastId = j.id; o.last = j.awarded_on; } if (j.awarded_on >= addDays(t, -6)) o.recent = true; });
@@ -766,6 +768,10 @@ PAGES.home = async (v) => {
     <div class="committed"><div class="big num">${committedList.length.toLocaleString('en')}</div><div class="lbl">طالبة ملتزمة</div>
       ${committedList.length ? '<button class="btn sm" id="showCommitted" type="button">عرض الأسماء كاملة</button>' : ''}</div></section>
   </div>
+  <section class="sheet" style="margin-top:16px"><h2>الحلقات الأكثر التزامًا هذا الأسبوع <small>بلا غياب، وبحدّ أقصى ٣ مستأذنات، وبطاقات كاملة، وسرد كامل — آخر ٧ أيام حتى أمس</small></h2>
+    ${circList.length ? `<div class="committed"><div class="big num">${circList.length.toLocaleString('en')}</div><div class="lbl">حلقة ملتزمة</div></div>
+    <div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${circList.map((c) => `<span class="tag olive" title="${esc(c.track_name)}${c.excused ? ' — مستأذنات: ' + c.excused : ''}">${esc(c.circle_name)}</span>`).join(' ')}</div>` : '<div class="empty">لا توجد حلقة استوفت كل المعايير هذا الأسبوع</div>'}
+  </section>
   <div class="split" style="margin-top:16px">
     <section class="sheet"><h2>إنذار الغياب <small>غائبة كل أيام الحضور في آخر أسبوع</small></h2><div class="lines">
       ${absWarn.map((e) => stuLine(e, '<span class="tag amber">إنذار</span>', '', 'absent')).join('') || '<div class="empty">لا إنذارات، الحمد لله 🌿</div>'}
