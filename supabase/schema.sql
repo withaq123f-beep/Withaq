@@ -687,3 +687,5 @@ create policy events_write on public.events for all using (public.is_admin()) wi
 -- • track_jewels(track_id, awarded_on): جواهر المسابقات، للقائدة والمسؤولات فقط.
 -- • track_commitment(p_from, p_to): مجمل حضور المسارات واكتمال البطاقات، للقائدة والمسؤولات.
 -- • سياسات الكتابة صارت منفصلة (insert/update/delete) بدل ALL، فلا تُقيَّم عند القراءة.
+
+-- sard_reprieve(enrollment_id, granted_on, granted_by): «فرصة أخيرة» للسرد (القائدة فقط)؛ select لكل الكادر، insert/delete is_leader()؛ يبدأ عدّ السرد بعد granted_on.
