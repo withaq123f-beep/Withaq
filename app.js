@@ -1953,10 +1953,11 @@ function sardDates(track, n = 6, upTo = today()) {
 }
 const sardTracks = () => S.tracks.filter((t) => t.sard_day != null);
 // عدد الأسابيع المتتالية التي لم تسرد فيها (من الأحدث)، ولا يُحسب أسبوع لم يُسجَّل
-function sardStreak(enr, dates, byKey) {
+function sardStreak(enr, dates, byKey, reprieveOn) {
   let streak = 0; let unrecorded = 0; const trail = [];
   for (const d of dates) {
     if (enr.started_at && d < enr.started_at) break;
+    if (reprieveOn && d <= reprieveOn) break; // فرصة أخيرة: يبدأ العدّ من جديد
     const x = byKey[`${enr.id}|${d}`];
     trail.push(x ? (x.status === 'excused' ? 'exc' : x.done ? 'done' : 'miss') : 'none');
   }
@@ -1969,6 +1970,8 @@ async function sardOverview(circles) {
   if (!enrs.length) return { rows, missingCircles: [] };
   const from = addDays(today(), -60);
   const sards = await api.list('weekly_sard', { gte: { sard_date: from }, in: { enrollment_id: enrs.map((e) => e.id) } });
+  const rv = await api.list('sard_reprieve', {}).catch(() => []);
+  const reprieve = {}; rv.forEach((x) => { if (!reprieve[x.enrollment_id] || x.granted_on > reprieve[x.enrollment_id]) reprieve[x.enrollment_id] = x.granted_on; });
   const byKey = Object.fromEntries(sards.map((x) => [`${x.enrollment_id}|${x.sard_date}`, x]));
   const missingCircles = [];
   circles.forEach((c) => {
@@ -1976,7 +1979,7 @@ async function sardOverview(circles) {
     if (!dates.length) return;
     const ce = enrs.filter((e) => e.circle_id === c.id);
     if (ce.length && !ce.some((e) => byKey[`${e.id}|${dates[0]}`])) missingCircles.push({ c, date: dates[0] });
-    ce.forEach((e) => { const st = sardStreak(e, dates, byKey); rows.push({ e, c, t, dates, ...st }); });
+    ce.forEach((e) => { const st = sardStreak(e, dates, byKey, reprieve[e.id]); rows.push({ e, c, t, dates, ...st }); });
   });
   return { rows, missingCircles, byKey };
 }
@@ -1994,13 +1997,14 @@ PAGES.sard = async (v) => {
   const limit = rows.filter((r) => r.streak >= SARD_LIMIT).sort((a, b) => b.streak - a.streak);
   const warn = rows.filter((r) => r.streak === SARD_LIMIT - 1);
   const canRemove = isAdmin() || isSup();
+  const canReprieve = isAdmin() && !isDeputy();
 
   v.innerHTML = `<div class="wrap">${cartouche('السرد الأسبوعي', 'الخميس لمسارات الجامعيات، والأربعاء للأطفال والناشئة. من لم تسرد أسبوعين متتاليين تصل حدَّ الحذف.')}
   <p class="legend" style="justify-content:center;margin:-10px 0 16px">المربعات آخر ٤ أسابيع، الأحدث على اليمين: <span><i style="background:var(--olive)"></i>سردت</span><span><i style="background:var(--red)"></i>لم تسرد</span><span><i style="background:var(--blue,#3b6fa5)"></i>مستأذنة</span><span><i style="background:#efe6ea"></i>لم يُسجَّل</span></p>
   <section class="sheet"><h2>وصلن حدَّ الحذف <small>أسبوعان متتاليان دون سرد</small></h2><div class="lines">
     ${limit.map((r) => `<div class="line"><span class="initial rose">${esc(initial(studentById(r.e.student_id)?.full_name))}</span>
       <div class="grow"><a class="t" href="#/student/${r.e.student_id}">${esc(studentById(r.e.student_id)?.full_name)}</a><div class="s">${esc(r.c.name)}، فاتها ${r.streak} ${r.streak === 2 ? 'أسبوعان' : 'أسابيع'}</div></div>
-      ${trailHtml(r)}${canRemove ? `<button class="btn sm danger" data-remove="${r.e.student_id}">حذفها من المقرأة</button>` : '<span class="tag red">وصلت الحد</span>'}</div>`).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
+      ${trailHtml(r)}${canReprieve ? `<button class="btn sm" data-reprieve="${r.e.id}" type="button">فرصة أخيرة</button>` : ''}${canRemove ? `<button class="btn sm danger" data-remove="${r.e.student_id}">حذفها من المقرأة</button>` : '<span class="tag red">وصلت الحد</span>'}</div>`).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
   </div></section>
   ${warn.length ? `<section class="sheet"><h2>إنذار <small>فاتها سرد الأسبوع الماضي، والأسبوع القادم حاسم</small></h2><div class="lines">
     ${warn.map((r) => `<a class="line" href="#/student/${r.e.student_id}"><span class="initial">${esc(initial(studentById(r.e.student_id)?.full_name))}</span>
@@ -2040,6 +2044,11 @@ PAGES.sard = async (v) => {
     try { await api.upsert('weekly_sard', list, 'enrollment_id,sard_date'); toast(`حُفظ سرد ${list.length} طالبة 🌿`, 'ok'); route(); }
     catch (err) { toast(translateError(err.message), 'bad'); sv.disabled = false; }
   };
+  $$('[data-reprieve]', v).forEach((b) => (b.onclick = async () => {
+    if (!confirm('إعطاء هذه الطالبة فرصة أخيرة؟ ستختفي من الخانة لدى الجميع، ويبدأ عدّ السرد من جديد.')) return;
+    try { await api.insert('sard_reprieve', { enrollment_id: +b.dataset.reprieve, granted_by: S.me.id }); toast('أُعطيت فرصة أخيرة 🌿', 'ok'); route(); }
+    catch (err) { toast(translateError(err.message), 'bad'); }
+  }));
   $$('[data-remove]', v).forEach((b) => (b.onclick = async () => {
     const st = studentById(+b.dataset.remove);
     if (!(await confirmBox(`أرشفة ${st.full_name}؟ تخرج من حلقتها، وتبقى بياناتها وسجلاتها في الأرشيف.`, 'أرشفة'))) return;
