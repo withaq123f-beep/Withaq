@@ -2010,7 +2010,7 @@ PAGES.sard = async (v) => {
   </div></section>
   ${warn.length ? `<section class="sheet"><h2>إنذار <small>فاتها سرد الأسبوع الماضي، والأسبوع القادم حاسم</small></h2><div class="lines">
     ${warn.map((r) => `<div class="line"><span class="initial">${esc(initial(studentById(r.e.student_id)?.full_name))}</span>
-      <div class="grow"><a class="t" href="#/student/${r.e.student_id}">${esc(studentById(r.e.student_id)?.full_name)}</a><div class="s">${esc(r.c.name)}</div></div>${trailHtml(r)}<span class="tag amber">أسبوع واحد</span><button class="btn sm" data-swarned="${r.e.id}" type="button">تم إنذارها</button></div>`).join('')}
+      <div class="grow"><a class="t" href="#/student/${r.e.student_id}">${esc(studentById(r.e.student_id)?.full_name)}</a><div class="s">${esc(r.c.name)}</div></div>${trailHtml(r)}<span class="tag amber">أسبوع واحد</span>${isSup() || role() === 'teacher' ? `<button class="btn sm" data-swarned="${r.e.id}" type="button">تم إنذارها</button>` : ''}</div>`).join('')}
   </div></section>` : ''}
   ${missingCircles.length ? `<section class="sheet"><h2>لم يُسجَّل سرد آخر أسبوع <small>${missingCircles.length} حلقة</small></h2><div class="choices">
     ${missingCircles.map(({ c, date }) => `<button class="tag amber" style="border:0;cursor:pointer" data-goto="${c.id}" data-date="${date}">${esc(c.name)}، ${fmtShort(date)}</button>`).join('')}</div></section>` : ''}
