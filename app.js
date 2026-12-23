@@ -1995,7 +1995,9 @@ PAGES.sard = async (v) => {
   const enr = activeEnrollments([circle.id]).map((e) => ({ e, s: studentById(e.student_id) })).filter((x) => x.s).sort((a, b) => byName(a.s, b.s));
   const { rows, missingCircles, byKey } = await sardOverview(myCircles());
   const limit = rows.filter((r) => r.streak >= SARD_LIMIT).sort((a, b) => b.streak - a.streak);
-  const warn = rows.filter((r) => r.streak === SARD_LIMIT - 1);
+  const wsent = await api.list('warnings_sent', { gte: { warned_on: addDays(today(), -6) } }).catch(() => []);
+  const wset = new Set(wsent.filter((w) => w.kind === 'sard').map((w) => w.enrollment_id));
+  const warn = rows.filter((r) => r.streak === SARD_LIMIT - 1).filter((r) => !wset.has(r.e.id)); // من أُنذرت تختفي أسبوعًا
   const canRemove = isAdmin() || isSup();
   const canReprieve = isAdmin() && !isDeputy();
 
@@ -2007,8 +2009,8 @@ PAGES.sard = async (v) => {
       ${trailHtml(r)}${canReprieve ? `<button class="btn sm" data-reprieve="${r.e.id}" type="button">فرصة أخيرة</button>` : ''}${canRemove ? `<button class="btn sm danger" data-remove="${r.e.student_id}">حذفها من المقرأة</button>` : '<span class="tag red">وصلت الحد</span>'}</div>`).join('') || '<div class="empty">لا طالبة وصلت الحد، الحمد لله 🌿</div>'}
   </div></section>
   ${warn.length ? `<section class="sheet"><h2>إنذار <small>فاتها سرد الأسبوع الماضي، والأسبوع القادم حاسم</small></h2><div class="lines">
-    ${warn.map((r) => `<a class="line" href="#/student/${r.e.student_id}"><span class="initial">${esc(initial(studentById(r.e.student_id)?.full_name))}</span>
-      <div class="grow"><div class="t">${esc(studentById(r.e.student_id)?.full_name)}</div><div class="s">${esc(r.c.name)}</div></div>${trailHtml(r)}<span class="tag amber">أسبوع واحد</span></a>`).join('')}
+    ${warn.map((r) => `<div class="line"><span class="initial">${esc(initial(studentById(r.e.student_id)?.full_name))}</span>
+      <div class="grow"><a class="t" href="#/student/${r.e.student_id}">${esc(studentById(r.e.student_id)?.full_name)}</a><div class="s">${esc(r.c.name)}</div></div>${trailHtml(r)}<span class="tag amber">أسبوع واحد</span><button class="btn sm" data-swarned="${r.e.id}" type="button">تم إنذارها</button></div>`).join('')}
   </div></section>` : ''}
   ${missingCircles.length ? `<section class="sheet"><h2>لم يُسجَّل سرد آخر أسبوع <small>${missingCircles.length} حلقة</small></h2><div class="choices">
     ${missingCircles.map(({ c, date }) => `<button class="tag amber" style="border:0;cursor:pointer" data-goto="${c.id}" data-date="${date}">${esc(c.name)}، ${fmtShort(date)}</button>`).join('')}</div></section>` : ''}
@@ -2044,6 +2046,11 @@ PAGES.sard = async (v) => {
     try { await api.upsert('weekly_sard', list, 'enrollment_id,sard_date'); toast(`حُفظ سرد ${list.length} طالبة 🌿`, 'ok'); route(); }
     catch (err) { toast(translateError(err.message), 'bad'); sv.disabled = false; }
   };
+  $$('[data-swarned]', v).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api.insert('warnings_sent', { enrollment_id: +b.dataset.swarned, kind: 'sard', warned_by: S.me.id }); toast(`سُجّل أنها أُنذرت 🌿${thanks()}`, 'ok'); route(); }
+    catch (err) { toast(translateError(err.message), 'bad'); b.disabled = false; }
+  }));
   $$('[data-reprieve]', v).forEach((b) => (b.onclick = async () => {
     if (!confirm('إعطاء هذه الطالبة فرصة أخيرة؟ ستختفي من الخانة لدى الجميع، ويبدأ عدّ السرد من جديد.')) return;
     try { await api.insert('sard_reprieve', { enrollment_id: +b.dataset.reprieve, granted_by: S.me.id }); toast('أُعطيت فرصة أخيرة 🌿', 'ok'); route(); }
