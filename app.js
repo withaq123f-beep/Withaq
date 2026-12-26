@@ -314,7 +314,7 @@ const studentById = (id) => S.students.find((s) => s.id === id);
 
 function myCircles(includeInactive = false) {
   return S.circles.filter((c) => (includeInactive || c.active) && (
-    isAdmin() || (isSup() && inMyTracks(c.track_id)) || (role() === 'teacher' && c.teacher_id === S.me.id)
+    isAdmin() || (isSup() && (inMyTracks(c.track_id) || c.teacher_id === S.me.id)) || (role() === 'teacher' && c.teacher_id === S.me.id)
     || (isIns() && c.instructor_id === S.me.id)
     || (isStu() && S.enrollments.some((e) => e.active && e.circle_id === c.id && e.student_id === S.me.student_id))));
 }
