@@ -690,3 +690,5 @@ create policy events_write on public.events for all using (public.is_admin()) wi
 
 -- sard_reprieve(enrollment_id, granted_on, granted_by): «فرصة أخيرة» للسرد (القائدة فقط)؛ select لكل الكادر، insert/delete is_leader()؛ يبدأ عدّ السرد بعد granted_on.
 -- warnings_sent.kind يقبل أيضًا 'sard' (زر «تم إنذارها» في إنذار السرد).
+
+-- can_manage_circle: المسؤولة (supervisor) تدير أيضًا الحلقات المربوطة بها كمشرفة (teacher_id)، إضافةً إلى حلقات مساراتها.
